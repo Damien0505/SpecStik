@@ -52,7 +52,36 @@ def rle_encode(nibs):
     return out
 
 
+def rle2_encode(vals):
+    # 2-bit pixels: byte = value << 6 | (run length - 1), runs of 1..64
+    out, i = bytearray(), 0
+    while i < len(vals):
+        v, n = vals[i], 1
+        while i + n < len(vals) and vals[i + n] == v and n < 64:
+            n += 1
+        out.append((v << 6) | (n - 1))
+        i += n
+    return out
+
+
+def pack2(vals):
+    # 2-bit pixels, four to a byte, first pixel in the top bits
+    out = bytearray()
+    for i in range(0, len(vals), 4):
+        b = 0
+        for k in range(4):
+            b = (b << 2) | (vals[i + k] if i + k < len(vals) else 0)
+        out.append(b)
+    return out
+
+
 def render_font(name, weight, size, charset, rle=False):
+    # rle: False = 4-bit pixels, True = 4-bit runs, 'q2' = 4 grey levels (2-bit),
+    # packed or in runs, whichever is smaller for the whole font
+    if rle == 'q2':
+        a = render_font(name, weight, size, charset, 'p2')
+        b = render_font(name, weight, size, charset, 'r2')
+        return a if len(a['data']) <= len(b['data']) else b
     atk = ImageFont.truetype(ATK[weight], size)
     dej = ImageFont.truetype(DEJAVU[weight], size)
     asc, desc = atk.getmetrics()
@@ -83,7 +112,10 @@ def render_font(name, weight, size, charset, rle=False):
         px = img.load()
         nib = [min(15, int(px[x, y] * 15 / 255 + 0.5)) for y in range(h) for x in range(w)]
         off = len(data)
-        if rle:
+        if rle in ('p2', 'r2'):              # 16 levels to 4: 0, 5, 10, 15
+            q = [(v * 3 + 7) // 15 for v in nib]
+            data += pack2(q) if rle == 'p2' else rle2_encode(q)
+        elif rle:
             data += rle_encode(nib)
         else:
             for i in range(0, len(nib), 2):
@@ -91,8 +123,9 @@ def render_font(name, weight, size, charset, rle=False):
                 b = nib[i + 1] if i + 1 < len(nib) else 0
                 data.append((a << 4) | b)
         glyphs.append((off, w, h, bbox[0], bbox[1] + bbox_shift, adv))
+    mode = {False: 0, True: 1, 'p2': 2, 'r2': 3}[rle]
     return dict(name=name, first=first, last=last, glyphs=glyphs, data=data,
-                height=asc + desc, ascent=asc, size=size, weight=weight, rle=rle)
+                height=asc + desc, ascent=asc, size=size, weight=weight, rle=mode)
 
 
 def emit(fonts, cpath, hpath):
@@ -119,11 +152,11 @@ def emit(fonts, cpath, hpath):
         for i in range(0, len(d), 24):
             c.append('  ' + ','.join(f'0x{b:02x}' for b in d[i:i + 24]) + ',')
         c.append('};')
-        c.append(f'const dt_font_t {n} = {{{n}_g, {n}_b, 0x{f["first"]:02x}, 0x{f["last"]:02x}, {f["height"]}, {f["ascent"]}, {1 if f["rle"] else 0}}};')
+        c.append(f'const dt_font_t {n} = {{{n}_g, {n}_b, 0x{f["first"]:02x}, 0x{f["last"]:02x}, {f["height"]}, {f["ascent"]}, {f["rle"]}}};')
         c.append('')
         size = len(d) + 7 * len(f['glyphs'])
         total += size
-        print(f'{n:14s} {"rle" if f["rle"] else "raw"} {f["weight"]} {f["size"]:3d}px  glyphs {len(f["glyphs"]):3d}  {size/1024:6.1f} KB', file=sys.stderr)
+        print(f'{n:14s} {("raw","rle","raw2","rle2")[f["rle"]]} {f["weight"]} {f["size"]:3d}px  glyphs {len(f["glyphs"]):3d}  {size/1024:6.1f} KB', file=sys.stderr)
     print(f'total {total/1024:.1f} KB', file=sys.stderr)
     open(cpath, 'w').write('\n'.join(c) + '\n')
     open(hpath, 'w').write('\n'.join(h) + '\n')
@@ -144,9 +177,9 @@ FONTS_BASIC = [
 #   python3 tools/dtfont.py ultra   -> dt_fonts.c, dt_fonts.h
 _BIG_DROP = '#$&*;=@[\\]^`{|}~'
 FONTS_ULTRA = [
-    ('dt_font_huge', 700, 70, ' -.0123456789', True),
-    ('dt_font_big',  700, 20, ''.join(c for c in ASCII if c not in _BIG_DROP), False),
-    ('dt_font_body', 400, 13, ASCII, False),
+    ('dt_font_huge', 700, 70, ' -.0123456789', 'q2'),       # 4 grey levels: the Ultra is short of flash
+    ('dt_font_big',  700, 20, ''.join(c for c in ASCII if c not in _BIG_DROP), 'q2'),
+    ('dt_font_body', 400, 13, ASCII, 'q2'),
 ]
 
 if __name__ == '__main__':

@@ -3751,7 +3751,8 @@ int main(void)
 //  if (setting.mode != -1) {
 //    menu_mode_cb(setting.mode,0);
 //  }
-  redraw_frame();
+  // No stock frame here: SpecStik takes the screen when the sweep thread starts, and
+  // Expert redraws the whole stock screen itself (was a flash of the stock frame at power-on)
 #ifdef TINYSA3
   set_mode(M_HIGH);
   set_sweep_frequency(ST_STOP, (freq_t) 30000000);

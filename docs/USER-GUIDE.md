@@ -64,7 +64,7 @@ Your settings and calibration stay as they are.
 
 Flash a stock tinySA `.bin` exactly the same way you installed SpecStik. Stock files are linked from [tinysa.org](https://tinysa.org).
 
-**If the screen stays white or the tinySA does not start:** hold the jog switch while switching it on. That starts DFU mode, which is built into the chip and cannot be erased by any firmware. Then flash a stock `.bin` over USB. Please also [report it](https://github.com/HamRadioDude/SpecStik/issues).
+**If the screen stays blank or the tinySA does not start:** hold the jog switch while switching it on. That starts DFU mode, which is built into the chip and cannot be erased by any firmware. Then flash a stock `.bin` over USB. Please also [report it](https://github.com/HamRadioDude/SpecStik/issues).
 
 ## Getting around
 
@@ -83,17 +83,18 @@ Shows your transmitter's power in watts and how clean its signal is.
 
 1. **Radio power.** Pick the size of your radio, or the next size up.
 2. **Attenuators.** The screen says how much attenuation you need in total (about 50 dB for 5 W, 65 dB for 100 W). Put a 30 dB attenuator on the tinySA and power attenuators rated for the radio's full power in front of it. Enter the total you fitted.
-3. **Band,** then **Start**, then key the radio on FM or CW so the carrier is steady.
+3. **Band,** then **Start**, then key the radio on FM or CW so the carrier is steady. For a frequency outside the ham bands (GMRS, commercial, marine), tap **Custom** at the end of the band list and type it in MHz.
 
 What you see:
 
 - **One answer across the top:** YOUR RADIO LOOKS CLEAN, CLOSE TO THE LIMIT or HARMONICS TOO STRONG.
-- **Watts** in big digits.
+- **Watts** in big digits. SpecStik finds the carrier on the band, then measures it again in a close-up, so a sweep point lands on its peak.
 - **Each harmonic** (2nd to 5th) with PASS, CHECK or FAIL. CHECK means it misses the limit by 3 dB or less: add 10 dB of attenuation and measure again before blaming the radio.
 - **A "Next:" line** under a CHECK or FAIL that says what to do. The reading is live, so it updates by itself while the radio is keyed.
+- **"needs Ultra"** next to a harmonic (Ultra): it is above the normal range. Turn on **Ultra mode** in Settings to measure it; readings up there are less exact. **"out of range"** means it is above what the tinySA can measure at all.
 - **A red screen** saying STOP TRANSMITTING means too much power is reaching the tinySA. Unkey at once and add attenuation.
 
-The limits are the US FCC 97.307 rules. Above 225 MHz the US has no fixed number, so only the values are shown. Check your own country's rules.
+The limits are the US FCC 97.307 rules for amateur radio. Above 225 MHz the US has no fixed number, so only the values are shown. On a **Custom** frequency no limit is applied at all, since other services have other rules: you get the power and the harmonics in dBc, and judge them yourself. Check your own country's rules.
 
 A red result is not always the radio's fault. Too much signal makes harmonics inside the tinySA itself, and an attenuator that is not the value printed on it throws the reading off.
 
@@ -101,7 +102,7 @@ The next time you open Check my radio it offers "Same setup as last time?", so a
 
 ### Is it real?
 
-A spectrum analyzer can show signals that are not really there. Pick a band, tap the signal, and tap **Is it real?** The tinySA runs three quick tests and answers:
+A spectrum analyzer can show signals that are not really there. Pick a band (or **Custom** and a frequency), tap the signal, and tap **Is it real?** The tinySA runs three quick tests and answers:
 
 - **REAL SIGNAL:** it comes in through the antenna jack.
 - **OVERLOAD:** a strong signal is creating it inside the tinySA. Add an attenuator or a filter.
@@ -119,7 +120,7 @@ Bands above the normal range (800 MHz on the Ultra, 900 MHz on the Ultra+) need 
 
 ### Test a receiver
 
-A test signal for checking a receiver, set in S-units: S9 is -73 dBm below 30 MHz and -93 dBm above. Pick a band, step the frequency with **<** and **>**, set the level with **-** and **+**, choose AM or FM with **Mod**, and turn the output on. Connect through a cable, not an antenna, and never transmit into the tinySA.
+A test signal for checking a receiver, set in S-units: S9 is -73 dBm below 30 MHz and -93 dBm above. Pick a band (or **Custom** and type the frequency), step the frequency with **<** and **>**, set the level with **-** and **+**, choose AM or FM with **Mod**, and turn the output on. Connect through a cable, not an antenna, and never transmit into the tinySA.
 
 ### Find noise
 
@@ -145,6 +146,7 @@ Everything about the tinySA itself, as a list. Each row shows its current value 
 - **Theme:** each tap moves to the next one: Day, Dark, Blue, CB safe.
 - **Brightness (Ultra):** each tap is 20% brighter, and after 100% it starts again at 20%.
 - **Sound (Ultra):** the tone used by Find noise, on or off.
+- **Ultra mode (Ultra):** measuring above the normal range (800 MHz on the Ultra, 900 MHz on the Ultra+). Turning it on shows what that means first; readings up there are less exact and ghost signals can show up. Check my radio needs it for harmonics above the normal range.
 - **Calibrate:** shows OK or Not done, and opens the calibration screens below.
 - **Update firmware:** shows the installed version, and opens update mode (DFU) for loading firmware over USB. On the Ultra you can also update from the SD card through Expert.
 - **Factory reset:** back to factory settings, for when the trace is a flat line or the tinySA ignores changes. It erases all settings and your level calibration, so run Level Cal afterwards.

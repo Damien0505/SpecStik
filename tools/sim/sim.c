@@ -73,6 +73,7 @@ void set_10mhz(freq_t f) { (void)f; }
 float set_actual_power(float level) { (void)level; return 0; }
 void enter_dfu(void) {}
 int16_t adc_vbat_read(void) { return 4000; }
+void update_min_max_freq(void) {}
 void lcd_setBrightness(uint16_t b) { (void)b; }
 #ifdef TINYSA4
 freq_t ULTRA_MAX_FREQ = 4350000000ULL;
@@ -157,6 +158,8 @@ int main(int argc, char **argv) {
   S.h[3] = -300.0f;                                      // one out of range, to show that case too
 #endif
   S.h[1] = -5.0f; show(dir, "06b-tx-fail");
+  { uint8_t ob = S.band; S.band = SS_BANDS; strcpy(ss_cname, "462.600 MHz"); ss_custom.lo = 462100; ss_custom.hi = 463100;
+    S.ffund = 462600000; S.lastv = 99; ss_go(SC_TX_LIVE); S.newdata = true; show(dir, "06c-tx-custom"); S.band = ob; }
 #ifdef TINYSA4
   S.h[3] = -38.0f;
 #endif

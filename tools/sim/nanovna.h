@@ -90,6 +90,7 @@ void set_10mhz(freq_t f);
 float set_actual_power(float level);
 void enter_dfu(void);
 int16_t adc_vbat_read(void);
+void update_min_max_freq(void);
 void lcd_setBrightness(uint16_t b);
 #ifdef TINYSA4
 #define __LCD_BRIGHTNESS__

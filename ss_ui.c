@@ -35,7 +35,7 @@
 #define SS_NAME "SpecStik"
 #endif
 #ifndef SS_VERSION
-#define SS_VERSION "0.6.2-pre"
+#define SS_VERSION "0.7.0-pre"
 #endif
 
 //------------------------------------------------------------------------------
@@ -109,7 +109,7 @@ static struct {
   uint8_t scr, back, after_ultra, bfor;     // screen, screen Back goes to, screen after Ultra info, band list purpose
   uint8_t pass, bi, bn, focus;              // immediate mode: pass, button index, button count, jog focus
   int16_t hx, hy;                           // tap position (-1: jog press on the focused button, -2: Back)
-  uint8_t band, power, atten, phase, iatt;  // TX Check
+  uint8_t band, power, atten, phase, iatt, fclose;   // TX Check; band SS_BANDS = custom
   uint8_t gmod, glevel, gstep, gon;         // Generator
   uint8_t hrange, sound, step, verdict;     // RFI Hunt, Is It Real?
   uint8_t reset_arm, small, tile, lastv, hscr;   // hscr: the screen Help was opened from
@@ -140,6 +140,10 @@ static const ss_band_t ss_bands[] = {
 #endif
 };
 #define SS_BANDS ((int)(sizeof ss_bands / sizeof ss_bands[0]))
+// "Custom" at the end of a band list: one frequency typed on the keypad, +-500 kHz
+static char ss_cname[16];
+static ss_band_t ss_custom = {ss_cname, 0, 0};
+static const ss_band_t *ss_bd(void) { return S.band < SS_BANDS ? &ss_bands[S.band] : &ss_custom; }
 #define KHZ(k) ((freq_t)(k) * 1000)
 
 // RFI Hunt ranges
@@ -250,8 +254,12 @@ static int ss_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, co
         pixel_t *line = buf + oy * w + ox;
         for (int pos = 0, i = 0; pos < end; ) {
           int a, n;
-          if (f->rle) { uint8_t v = d[i++]; a = v >> 4; n = (v & 15) + 1; }
-          else { a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4); n = 1; }
+          switch (f->rle) {                              // see tools/dtfont.py
+          case 1:  { uint8_t v = d[i++]; a = v >> 4; n = (v & 15) + 1; break; }
+          case 2:  a = ((d[pos >> 2] >> (6 - 2 * (pos & 3))) & 3) * 5; n = 1; break;
+          case 3:  { uint8_t v = d[i++]; a = (v >> 6) * 5; n = (v & 63) + 1; break; }
+          default: a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4); n = 1; break;
+          }
           pos += n;
           while (n--) {
             if (a && row >= gr0 && (unsigned)(ox + col) < (unsigned)w && (unsigned)(oy + row) < (unsigned)rh)
@@ -564,7 +572,8 @@ static float ss_plot_top(float peak) {
 //------------------------------------------------------------------------------
 // Shared screen parts
 //------------------------------------------------------------------------------
-static const char *ss_band_label(int i) { return i < SS_BANDS ? ss_bands[i].name : "Custom"; }
+static int ss_band_count(void);
+static const char *ss_band_label(int i) { return i < ss_band_count() - 1 ? ss_bands[i].name : "Custom"; }
 static const char *ss_power_label(int i) { return ss_powers[i].name; }
 static const char *ss_range_label(int i) { return i < SS_RANGES ? ss_ranges[i].name : "Custom range"; }
 
@@ -599,6 +608,8 @@ static const char *const ss_home_items[6] = {"Check my\nradio", "Is it\nreal?", 
 #endif
 static void ss_man_start(void);
 static void ss_man_range(void);
+static void ss_keypad(uint8_t target);
+enum { KT_START, KT_STOP, KT_LEVEL, KT_10MHZ, KT_FREQ };
 static void scr_home(void) {
   ss_title(SS_NAME, SS_VERSION);
   int i = -1, gw = (SW - S_PAD) / 3, gh = (S_KEYS_Y - S_TOP) / 2;
@@ -635,9 +646,9 @@ static int ss_band_count(void) {
 #else
     while (n < SS_BANDS && KHZ(ss_bands[n].hi) <= DEFAULT_MAX_FREQ) n++;
 #endif
-    return n;
+    return n + 1;
   }
-  return SS_BANDS + (S.bfor == BF_SCAN);                 // Scan a band: one more, a range of your own
+  return SS_BANDS + 1;                                   // one more: Custom
 }
 static void ss_band_chosen(int b);
 static void scr_bands(void) {
@@ -646,16 +657,17 @@ static void scr_bands(void) {
   int n = ss_band_count();
   int i = ss_grid(n, SW > 400 ? 6 : 4, S_TOP, S_KEYS_Y, ss_band_label, (int)SS_CFG[0] - 1);
   if (ss_back()) { ss_go(S.back); return; }
-  if (i >= SS_BANDS) ss_man_start();
-  else if (i >= 0) ss_band_chosen(i);
+  if (i == n - 1) {                                      // Custom: a range (Scan a band) or one frequency
+    if (S.bfor == BF_SCAN) ss_man_start(); else ss_keypad(KT_FREQ);
+  } else if (i >= 0) ss_band_chosen(i);
 }
 
 static void ss_scan_start(void);
 static void ss_gen_start(void);
 static void ss_band_chosen(int b) {
   S.band = b;
-  SS_CFG[0] = b + 1;
-  if (ss_need_ultra(KHZ(ss_bands[b].hi))) { S.after_ultra = S.bfor; ss_go(SC_ULTRA); return; }
+  if (b < SS_BANDS) SS_CFG[0] = b + 1;                   // a custom frequency is not remembered
+  if (ss_need_ultra(KHZ(ss_bd()->hi))) { S.after_ultra = S.bfor; ss_go(SC_ULTRA); return; }
   switch (S.bfor) {
   case BF_TX:   ss_save(); ss_go(SC_TX_READY); break;
   case BF_SCAN: case BF_REAL: ss_scan_start(); break;
@@ -669,15 +681,20 @@ static void ss_band_chosen(int b) {
 #ifdef TINYSA4
 static void scr_ultra(void) {
   ss_title("Ultra mode", NULL);
-  int y = ss_para(S_TOP, T_BIG, C_ACCENT, "This band needs Ultra mode.");
+  int y = ss_para(S_TOP, T_BIG, C_ACCENT, S.after_ultra == 0xFF ? "Turn on Ultra mode?" : "This band needs Ultra mode.");
   ss_para(y, T_SMALL, C_TEXT, "Above the normal range the tinySA uses harmonic mixing.\nLevels are less exact and ghost signals can show up.\nDetails: tinysa.org/ultra");
-  if (ss_back()) { ss_open_band_list(S.after_ultra, SC_HOME); return; }
+  if (ss_back()) {
+    if (S.after_ultra == 0xFF) ss_go(SC_SETTINGS); else ss_open_band_list(S.after_ultra, SC_HOME);
+    return;
+  }
   ss_key(1, NULL); ss_key(2, NULL);
   if (ss_key(3, "Turn on")) {
 #ifdef TINYSA4
     config.ultra = 1;
     config_save();
+    update_min_max_freq();
 #endif
+    if (S.after_ultra == 0xFF) { ss_go(SC_SETTINGS); return; }
     S.bfor = S.after_ultra;
     ss_band_chosen(S.band);
   }
@@ -728,13 +745,13 @@ static void scr_tx_atten(void) {
 
 static void scr_tx_ready(void) {
   char b[40];
-  ss_title("Check my radio 3/3: ready?", ss_bands[S.band].name);
+  ss_title("Check my radio 3/3: ready?", ss_bd()->name);
   int y = S_TOP, lh = LINE_H(T_BIG); (void)lh;
 #ifdef TINYSA4
   plot_printf(b, sizeof b, "1. Radio, %d dB pads, tinySA.", S.atten);
 #else
   // Arrow at the left edge, pointing at the jack: HIGH is the upper one, LOW the lower
-  bool high = ss_need_high(KHZ(ss_bands[S.band].hi));
+  bool high = ss_need_high(KHZ(ss_bd()->hi));
   if (S.pass == P_DRAW && !S.live) {
     int ay = high ? S_TOP + 10 : S_KEYS_Y + S_KEYS / 2;
     for (int i = 0; i < 16; i++) ss_fill(i, ay - i / 2, 1, i + 1, C_ACCENT);
@@ -756,12 +773,12 @@ static void scr_tx_ready(void) {
 #endif
   ss_key(2, NULL);
   if (ss_key(3, "Start")) {
-    ss_sa(KHZ(ss_bands[S.band].lo) - KHZ(ss_bands[S.band].hi - ss_bands[S.band].lo) / 10,
-          KHZ(ss_bands[S.band].hi) + KHZ(ss_bands[S.band].hi - ss_bands[S.band].lo) / 10, false);
+    ss_sa(KHZ(ss_bd()->lo) - KHZ(ss_bd()->hi - ss_bd()->lo) / 10,
+          KHZ(ss_bd()->hi) + KHZ(ss_bd()->hi - ss_bd()->lo) / 10, false);
     set_external_gain(-(float)S.atten);
     S.iatt = 0;
-    if (!ss_need_high(KHZ(ss_bands[S.band].hi))) set_attenuation(0);
-    S.phase = 0; S.fund = -200.0f; for (int k = 0; k < SS_HARM; k++) S.h[k] = -200.0f;
+    if (!ss_need_high(KHZ(ss_bd()->hi))) set_attenuation(0);
+    S.phase = 0; S.fclose = 0; S.fund = -200.0f; for (int k = 0; k < SS_HARM; k++) S.h[k] = -200.0f;
     S.ffund = 0;
     ss_go(SC_TX_LIVE);
   }
@@ -773,12 +790,12 @@ static void scr_tx_repeat(void) {
   ss_title("Check my radio", NULL);
   S.band = SS_CFG[0] - 1; S.atten = SS_CFG[1]; S.power = SS_CFG[2] - 1;
   int y = ss_para(S_TOP, T_BIG, C_TEXT, "Same setup as last time?");
-  plot_printf(b, sizeof b, "%s radio, %d dB of pads, %s", ss_powers[S.power].name, S.atten, ss_bands[S.band].name);
+  plot_printf(b, sizeof b, "%s radio, %d dB of pads, %s", ss_powers[S.power].name, S.atten, ss_bd()->name);
   ss_para(y + S_PAD, T_BIG, C_ACCENT, b);
   if (ss_back()) { ss_go(SC_HOME); return; }
   ss_key(1, NULL);
   if (ss_key(2, "Change")) { ss_go(SC_TX_POWER); return; }
-  if (ss_key(3, "Same")) ss_go(ss_need_ultra(KHZ(ss_bands[S.band].hi)) ? SC_TX_POWER : SC_TX_READY);
+  if (ss_key(3, "Same")) ss_go(ss_need_ultra(KHZ(ss_bd()->hi)) ? SC_TX_POWER : SC_TX_READY);
 }
 
 // US FCC 97.307 limits for the harmonic of a transmitter on f: how many dB better than
@@ -797,6 +814,7 @@ static float ss_harm_margin(freq_t f, float fund, float harm) {
 }
 enum { HV_NONE, HV_PASS, HV_CHECK, HV_FAIL };
 static int ss_harm_verdict(freq_t f, float fund, float harm) {
+  if (S.band >= SS_BANDS) return HV_NONE;                // custom frequency: amateur limits may not apply
   float m = ss_harm_margin(f, fund, harm);
   return m > 900.0f ? HV_NONE : m >= 0.0f ? HV_PASS : m >= -3.0f ? HV_CHECK : HV_FAIL;
 }
@@ -804,22 +822,35 @@ static bool ss_harm_measurable(freq_t f) {
 #ifdef TINYSA4
   return f <= maxFreq;
 #else
-  return f <= DEFAULT_MAX_FREQ && !ss_need_high(KHZ(ss_bands[S.band].hi));
+  return f <= DEFAULT_MAX_FREQ && !ss_need_high(KHZ(ss_bd()->hi));
 #endif
 }
 
+static void ss_tx_band(void) {                           // back to the whole band
+  freq_t lo = KHZ(ss_bd()->lo), hi = KHZ(ss_bd()->hi), m = (hi - lo) / 10;
+  set_sweep_frequency(ST_START, lo - m); set_sweep_frequency(ST_STOP, hi + m);
+}
 static void ss_tx_data(void) {                           // a sweep has finished
-  if (S.phase == 0) {
+  if (S.phase == 0 && !S.fclose) {                       // the band: find the carrier
     int p = ss_peak(false);
     if (p < 0) return;
     S.fund = actual_t[p]; S.ffund = getFrequency(p);
     float in = S.fund - S.atten;                         // level at the tinySA connector
-    if (!ss_need_high(KHZ(ss_bands[S.band].hi))) {       // keep the mixer near -25 dBm
+    if (!ss_need_high(KHZ(ss_bd()->hi))) {               // keep the mixer near -25 dBm
       int want = (int)(in + 25.0f);
       want = want < 0 ? 0 : want > 30 ? 30 : (want + 4) / 5 * 5;
       if (want != S.iatt) { S.iatt = want; set_attenuation(want); return; }
     }
     if (in < -60.0f || in > 0.0f) return;                // nothing keyed, or too strong: stay here
+    S.fclose = 1;                                        // the power from a close-up of the carrier, where
+    ss_window(S.ffund, 400000);                          // a sweep point lands on its peak
+    return;
+  }
+  if (S.phase == 0) {
+    S.fclose = 0;
+    float v = ss_max_near(S.ffund, 50000);
+    if (v - S.atten < -60.0f) { ss_tx_band(); return; }  // unkeyed meanwhile: look for it again
+    S.fund = v;
     S.phase = 1;
   } else {
     S.h[S.phase - 1] = ss_max_near((freq_t)(S.phase + 1) * S.ffund, 50000);
@@ -829,16 +860,19 @@ static void ss_tx_data(void) {                           // a sweep has finished
   while (S.phase) {
     freq_t f = (freq_t)(S.phase + 1) * S.ffund;
     if (ss_harm_measurable(f)) { ss_window(f, 400000); return; }
+#ifdef TINYSA4
+    S.h[S.phase - 1] = (!config.ultra && f <= (freq_t)ULTRA_MAX_FREQ) ? -310.0f : -300.0f;   // -310: needs Ultra mode
+#else
     S.h[S.phase - 1] = -300.0f;
+#endif
     S.phase = S.phase < SS_HARM ? S.phase + 1 : 0;
   }
-  freq_t lo = KHZ(ss_bands[S.band].lo), hi = KHZ(ss_bands[S.band].hi), m = (hi - lo) / 10;
-  set_sweep_frequency(ST_START, lo - m); set_sweep_frequency(ST_STOP, hi + m);
+  ss_tx_band();
 }
 
 static void scr_tx_live(void) {
   char b[40];
-  ss_title("Check my radio", ss_bands[S.band].name);
+  ss_title("Check my radio", ss_bd()->name);
   if (ss_back()) { set_external_gain(0); ss_go(SC_TX_READY); return; }
   ss_key(1, NULL); ss_key(2, NULL);
   if (ss_key(3, "Home")) { set_external_gain(0); ss_go(SC_HOME); return; }
@@ -881,7 +915,7 @@ static void scr_tx_live(void) {
   else ss_textf(S_PAD, y, 0, T_SMALL, C_MUTED, C_BG, cw, "Input level OK. Keep the radio keyed.");
   y += LINE_H(T_SMALL);
   // Harmonics
-  int worst = HV_NONE, pend = 0, cant = 0;
+  int worst = HV_NONE, pend = 0, cant = 0, ultra = 0;
   static const char *const hn[] = {"2nd", "3rd", "4th", "5th"};
 #ifdef TINYSA4
 #define HFMT(t) "%s: " t                                 // two columns: 2nd, 3rd | 4th, 5th
@@ -890,7 +924,8 @@ static void scr_tx_live(void) {
 #endif
   for (int k = 0; k < SS_HARM; k++) {
     const char *v = ""; pixel_t c = C_MUTED;
-    if (S.h[k] < -250.0f) { plot_printf(b, sizeof b, HFMT("can't measure"), hn[k]); cant = 1; }
+    if (S.h[k] < -305.0f) { plot_printf(b, sizeof b, HFMT("needs Ultra"), hn[k]); cant = 1; ultra = 1; }
+    else if (S.h[k] < -250.0f) { plot_printf(b, sizeof b, HFMT("out of range"), hn[k]); cant = 1; }
     else if (S.h[k] < -150.0f) { plot_printf(b, sizeof b, HFMT("measuring..."), hn[k]); pend = 1; }
     else {
       static const char *const vn[] = {"", "PASS", "CHECK", "FAIL"};
@@ -928,7 +963,9 @@ static void scr_tx_live(void) {
     ss_textf(S_PAD, y, 0, T_SMALL, C_TEXT, C_KEY, cw, worst == HV_FAIL ? " Next: add 10 dB, check again. Still FAIL? Fit a filter." :
                                                                            " Next: add 10 dB of attenuation and check again.");
   else
-    ss_textf(S_PAD, y, 0, T_SMALL, C_MUTED, C_BG, cw, S.ffund >= 225000000 ? "No fixed US limit above 225 MHz." : "US FCC 97.307 limits. Check local rules.");
+    ss_textf(S_PAD, y, 0, T_SMALL, C_MUTED, C_BG, cw, ultra ? "Turn on Ultra mode in Settings to measure all harmonics." :
+             S.band >= SS_BANDS ? "Custom frequency: no pass / fail limit applied." :
+             S.ffund >= 225000000 ? "No fixed US limit above 225 MHz." : "US FCC 97.307 limits. Check local rules.");
   S.live = true;
 }
 
@@ -980,7 +1017,7 @@ static void ss_scan_body(void) {
 }
 
 static void ss_scan_start(void) {
-  const ss_band_t *bd = &ss_bands[S.band];
+  const ss_band_t *bd = ss_bd();
   freq_t m = KHZ(bd->hi - bd->lo) / 20;
   ss_sa(KHZ(bd->lo) - m, KHZ(bd->hi) + m, false);
   S.peak = -200.0f;
@@ -991,7 +1028,7 @@ static void ss_real_step(void);
 static void scr_scan(void) {
   char b[40];
   bool real = S.bfor == BF_REAL;
-  ss_title(real ? "Is it real? Tap the signal" : "Scan a band", ss_bands[S.band].name);
+  ss_title(real ? "Is it real? Tap the signal" : "Scan a band", ss_bd()->name);
   ss_plot_area();
   // tap on the plot: marker
   if (S.pass == P_HIT && S.hx >= ss_px && S.hx < ss_px + ss_pw && S.hy >= ss_py && S.hy < ss_py + ss_ph) {
@@ -1037,7 +1074,7 @@ static void ss_real_data(void) {
 }
 static void scr_real(void) {
   char b[48];
-  ss_title("Is it real?", ss_bands[S.band].name);
+  ss_title("Is it real?", ss_bd()->name);
   if (ss_back()) { ss_scan_start(); return; }
   ss_key(1, NULL);
   if (ss_key(2, S.verdict ? "Again" : NULL)) { S.step = 0; S.verdict = RV_NONE; ss_real_step(); return; }
@@ -1092,7 +1129,7 @@ static void ss_gen_apply(void) {
 static void ss_gen_start(void) {
   reset_settings(M_GENLOW);
   set_external_gain(0);
-  const ss_band_t *bd = &ss_bands[S.band];
+  const ss_band_t *bd = ss_bd();
   S.gf = KHZ((bd->lo + bd->hi) / 2 / 10 * 10);
   if (S.glevel == 0) S.glevel = 9;
   S.gon = 0; S.gmod = 0;
@@ -1102,7 +1139,7 @@ static void ss_gen_start(void) {
 }
 static void scr_gen(void) {
   char b[40];
-  ss_title("Test a receiver", ss_bands[S.band].name);
+  ss_title("Test a receiver", ss_bd()->name);
   int y = S_TOP, bw = SW / 7, bh = ss_font_h(T_BIG) + 3 * S_PAD;
 #ifdef TINYSA4
   ss_line(S_PAD, y, 0, T_SMALL, C_MUTED, "Signal comes out of the output jack (not RF).");
@@ -1164,6 +1201,7 @@ static void scr_hunt(void) {
 #ifdef TINYSA4
     pwm_stop();
 #endif
+    if (S.hrange == SS_RANGES) { S.manfor = 1; ss_go(SC_MAN_SETUP); return; }   // your range: back to its setup
     ss_go(SC_HUNT_RANGE); return;
   }
   if (ss_key(1, "Reset max")) { S.maxhold = -200.0f; return; }
@@ -1287,13 +1325,13 @@ static void ss_handoff(uint8_t mode) {                   // run a stock routine,
 // SETTINGS: everything about the tinySA itself in one place, as a list of rows
 // with the current value on the right, the way DipStick's menus work
 #ifdef TINYSA4
-#define SS_SET_N 6                                       // Theme, Brightness, Sound, Calibrate, Update, Factory reset
+#define SS_SET_N 7                                       // Theme, Brightness, Sound, Ultra mode, Calibrate, Update, Factory reset
 #else
-#define SS_SET_N 4                                       // the Basic has no brightness control and no tone
+#define SS_SET_N 4                                       // the Basic has no brightness control, tone or Ultra mode
 #endif
-static int ss_set_item(int i) { return (SS_SET_N == 4 && i) ? i + 2 : i; }
+static int ss_set_item(int i) { return (SS_SET_N == 4 && i) ? i + 3 : i; }
 static const char *ss_set_row(int i) {
-  static const char *const name[] = {"Theme", "Brightness", "Sound", "Calibrate", "Update firmware", "Factory reset"};
+  static const char *const name[] = {"Theme", "Brightness", "Sound", "Ultra mode", "Calibrate", "Update firmware", "Factory reset"};
   static const char *const th[] = {"Day", "Dark", "Blue", "CB safe"};
   static char b[40];
   const char *v = "";
@@ -1305,9 +1343,10 @@ static const char *ss_set_row(int i) {
 #ifdef TINYSA4
   case 1: { int k = plot_printf(n, sizeof n - 1, "%d", config._brightness); n[k] = '%'; n[k + 1] = 0; v = n; break; }
   case 2: v = (SS_CFG[3] & SSF_SOUND) ? "On" : "Off"; break;
+  case 3: v = config.ultra ? "On" : "Off"; break;
 #endif
-  case 3: v = config.input_is_calibrated ? "OK" : "Not done"; break;
-  case 4: v = SS_VERSION; break;
+  case 4: v = config.input_is_calibrated ? "OK" : "Not done"; break;
+  case 5: v = SS_VERSION; break;
   }
   plot_printf(b, sizeof b, "%s\t%s", name[i], v);
   return b;
@@ -1323,10 +1362,14 @@ static void scr_settings(void) {
     lcd_setBrightness(config._brightness);
     break;
   case 2: SS_CFG[3] ^= SSF_SOUND; break;
+  case 3:                                                // on: explain first; off: at once
+    if (config.ultra) { config.ultra = 0; update_min_max_freq(); }
+    else { S.after_ultra = 0xFF; ss_go(SC_ULTRA); return; }
+    break;
 #endif
-  case 3: ss_go(SC_HEALTH); return;
-  case 4: ss_go(SC_DFU); return;
-  case 5: S.reset_arm = 0; ss_go(SC_HC_RESET); return;
+  case 4: ss_go(SC_HEALTH); return;
+  case 5: ss_go(SC_DFU); return;
+  case 6: S.reset_arm = 0; ss_go(SC_HC_RESET); return;
   }
   if (ss_back()) { config_save(); ss_go(SC_HOME); }      // one save for whatever was changed
 }
@@ -1335,7 +1378,10 @@ static void scr_settings(void) {
 static void scr_help(void) {
   const char *t;
   ss_title("Help", NULL);
-  switch (S.hscr) {
+  int h = S.hscr;
+  if (h == SC_BANDS)                                     // a band list: help for the job it was opened for
+    h = S.bfor == BF_TX ? SC_TX_LIVE : S.bfor == BF_GEN ? SC_GEN : S.bfor == BF_REAL ? SC_REAL : SC_SCAN;
+  switch (h) {
   case SC_TX_POWER: case SC_TX_ATTEN: case SC_TX_BAND: case SC_TX_READY: case SC_TX_LIVE: case SC_TX_REPEAT:
     t = "Is my transmitter clean? Shows your power in watts, and its harmonics: weaker copies of your signal at multiples of its frequency.\n"
         "PASS: inside the limit. CHECK: misses by 3 dB or less. FAIL: over the limit.\nNever connect a radio straight to the tinySA."; break;
@@ -1407,7 +1453,6 @@ static void scr_hc_reset(void) {
 // MANUAL: a range of your own, set by hand, with a number keypad. On the Basic it
 // also stands in for the stock screens that are not in that build.
 //------------------------------------------------------------------------------
-enum { KT_START, KT_STOP, KT_LEVEL, KT_10MHZ };
 static const uint16_t ss_rbws[] = {0, 30, 100, 300, 1000, 3000, 6000};      // set_RBW() units: kHz x 10, 0 = auto
 #ifdef SS_ONLY
 #define SS_HIGH_MIN  ((freq_t)HIGH_MIN_FREQ_MHZ * 1000000)
@@ -1539,6 +1584,19 @@ static void ss_keypad_done(bool ok) {
   case KT_START:
     if (ok) { S.mf0 = ss_clamp(ss_parse_mhz(S.kb), lo, hi - 100000); if (S.mf1 <= S.mf0) S.mf1 = ss_clamp(S.mf0 + 1000000, lo, hi); }
     ss_go(SC_MAN_SETUP); break;
+  case KT_FREQ: {                                        // Custom in a band list: one frequency, +-500 kHz
+    if (!ok) { ss_go(SC_BANDS); break; }
+#ifdef TINYSA4
+    freq_t top = S.bfor == BF_GEN ? MAX_LOW_OUTPUT_FREQ : (freq_t)ULTRA_MAX_FREQ;
+#else
+    freq_t top = S.bfor == BF_GEN ? DEFAULT_MAX_FREQ : (freq_t)HIGH_MAX_FREQ_MHZ * 1000000;
+#endif
+    uint32_t k = (uint32_t)(ss_clamp(ss_parse_mhz(S.kb), 1000000, top - 500000) / 1000);
+    ss_custom.lo = k - 500; ss_custom.hi = k + 500;
+    plot_printf(ss_cname, sizeof ss_cname, "%d.%03d MHz", (int)(k / 1000), (int)(k % 1000));
+    ss_band_chosen(SS_BANDS);
+    break;
+  }
   case KT_STOP:
     if (ok) { S.mf1 = ss_clamp(ss_parse_mhz(S.kb), lo + 100000, hi); if (S.mf0 >= S.mf1) S.mf0 = S.mf1 > lo + 1000000 ? S.mf1 - 1000000 : lo; }
     ss_go(SC_MAN_SETUP); break;
@@ -1559,7 +1617,7 @@ static void ss_keypad_done(bool ok) {
   }
 }
 static void scr_keypad(void) {
-  static const char *const tt[] = {"Start frequency, MHz", "Stop frequency, MHz", "Real level of the signal, dBm", "Measured frequency, MHz"};
+  static const char *const tt[] = {"Start frequency, MHz", "Stop frequency, MHz", "Real level of the signal, dBm", "Measured frequency, MHz", "Frequency, MHz"};
   ss_title(tt[S.kt], NULL);
   if (S.pass == P_DRAW) ss_textf(SW / 2, S_TOP, 1, T_BIG, C_ACCENT, C_BG, SW - 2 * S_PAD, S.kn ? S.kb : "_");
   int i = ss_grid(16, 4, S_TOP + LINE_H(T_BIG), SH, ss_kp_label, -1);
@@ -1607,7 +1665,7 @@ static void scr_freqcal(void) {
 static void scr_dfu(void) {
   ss_title("Update mode (DFU)", NULL);
   int y = ss_para(S_TOP, T_BIG, C_TEXT, "For loading firmware over USB.");
-  ss_para(y, T_SMALL, C_TEXT, "The screen goes white and the tinySA waits for the new firmware. To leave without updating, switch it off and on again.\nYou can also get here by holding the jog switch while switching on."
+  ss_para(y, T_SMALL, C_TEXT, "The screen goes black or white and the tinySA waits for the new firmware. To leave without updating, switch it off and on again.\nYou can also get here by holding the jog switch while switching on."
 #ifdef TINYSA4
           "\nOr use the SD card: Expert, STORAGE, UPDATE FIRMWARE."
 #endif

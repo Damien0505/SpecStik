@@ -803,6 +803,14 @@ void ili9341_set_background(uint16_t bg_idx)
   background_color = GET_PALTETTE_COLOR(bg_idx);
 }
 
+// SpecStik: portrait, the tinySA turned a quarter turn counter-clockwise (or the other
+// way when the display is flipped), and back to landscape
+void ili9341_portrait(bool on) {
+  uint8_t memAcc = on ? (config.flip ? DISPLAY_ROTATION_270 : DISPLAY_ROTATION_90)
+                      : (config.flip ? DISPLAY_ROTATION_180 : DISPLAY_ROTATION_0);
+  send_command(ILI9341_MEMORY_ACCESS_CONTROL, 1, &memAcc);
+}
+
 void ili9341_set_rotation(uint8_t r)
 {
   //  static const uint8_t rotation_const[]={DISPLAY_ROTATION_0, DISPLAY_ROTATION_90,

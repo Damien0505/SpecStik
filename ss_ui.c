@@ -35,52 +35,82 @@
 #define SS_NAME "SpecStik"
 #endif
 #ifndef SS_VERSION
-#define SS_VERSION "0.7.1-test"
+#define SS_VERSION "0.8.0-test"
 #endif
 
 //------------------------------------------------------------------------------
 // Layout
 //------------------------------------------------------------------------------
-#define SW       LCD_WIDTH
-#define SH       LCD_HEIGHT
+// Most screens are drawn in portrait (the tinySA turned a quarter turn counter-clockwise),
+// like DipStick; Check my radio stays landscape. SW and SH follow the way the screen is turned.
+static int16_t ss_sw = LCD_WIDTH, ss_sh = LCD_HEIGHT;
+static uint8_t ss_port;                                 // drawn in portrait now
+#define SW       ss_sw
+#define SH       ss_sh
 #ifdef TINYSA4
-#define S_BAR    30            // title bar
-#define S_KEYS   52            // soft key row
+#define S_BAR    24            // status bar
+#define S_KEYS   40            // soft key row
 #define S_PAD    8
+#define S_ROW    44            // list row, at most
 #else
-#define S_BAR    20
-#define S_KEYS   38
+#define S_BAR    18
+#define S_KEYS   32
 #define S_PAD    5
+#define S_ROW    34
 #endif
 #define S_KEYS_Y (SH - S_KEYS)
 #define S_TOP    (S_BAR + S_PAD)
 
 // Colours (stock RGB565 macro: already in LCD byte order)
-// Themes: DipStick's DAY and DT colours, a blue one, and a colour-blind safe one after
-// DipStick's CB SAFE (blue = good, yellow = check, magenta = bad; no red against green)
-enum { K_BG, K_TEXT, K_MUTED, K_LINE, K_ACCENT, K_GOOD, K_WARN, K_BAD, K_KEY, K_TRACE, K_FOCUS, K_N };
-static const pixel_t ss_themes[4][K_N] = {
-  { RGB565(255,255,255), RGB565(26,26,26),    RGB565(94,94,94),    RGB565(214,210,198), RGB565(20,70,184),  RGB565(11,122,59),
-    RGB565(184,80,0),    RGB565(200,40,40),   RGB565(236,232,220), RGB565(130,165,235), RGB565(255,140,0) },
-  { RGB565(0,0,0),       RGB565(255,255,255), RGB565(160,160,160), RGB565(60,60,60),    RGB565(255,208,0),  RGB565(46,224,127),
-    RGB565(255,158,27),  RGB565(255,50,50),   RGB565(38,38,44),    RGB565(0,200,255),   RGB565(0,160,255) },
-  { RGB565(9,20,36),     RGB565(240,246,255), RGB565(140,160,190), RGB565(40,64,100),   RGB565(60,190,255), RGB565(120,240,190),
-    RGB565(255,180,80),  RGB565(255,110,110), RGB565(26,46,76),    RGB565(0,140,210),   RGB565(255,255,255) },
-  { RGB565(0,0,0),       RGB565(255,255,255), RGB565(140,148,158), RGB565(86,96,108),   RGB565(255,158,27), RGB565(77,163,255),
-    RGB565(240,228,66),  RGB565(240,110,200), RGB565(35,42,51),    RGB565(44,92,140),   RGB565(255,255,255) },
+// DipStick's five themes, colour for colour (vna_modules/dt_screens.c), plus one colour
+// DipStick has no use for: BAD, for "stop transmitting" and FAIL.
+// Stored order keeps earlier choices: 0 Day (the default), 1 DT, 2 Night, 3 CB safe, 4 Phosphor.
+enum { K_BG, K_PANEL, K_TEXT, K_STRONG, K_MUTED, K_PARA, K_LINE, K_RULE, K_ACCENT, K_ACCENT_TEXT,
+       K_ON_ACCENT, K_GOOD, K_WARN, K_TRACE, K_FILL, K_BAD, K_N };
+#define SS_THEMES 5
+static const pixel_t ss_themes[SS_THEMES][K_N] = {
+  { RGB565(255,255,255), RGB565(241,238,228),RGB565(26,26,26),    RGB565(0,0,0),       RGB565(94,94,94),
+    RGB565(42,42,42),    RGB565(138,138,138),RGB565(214,210,198), RGB565(20,70,184),   RGB565(20,70,184),
+    RGB565(255,255,255), RGB565(11,122,59),  RGB565(184,80,0),    RGB565(20,70,184),   RGB565(227,234,248),
+    RGB565(200,40,40) },                                                                       // DAY
+  { RGB565(0,0,0),       RGB565(26,26,26),   RGB565(232,232,232), RGB565(255,255,255), RGB565(140,140,140),
+    RGB565(207,207,207), RGB565(90,90,90),   RGB565(38,38,38),    RGB565(255,208,0),   RGB565(255,208,0),
+    RGB565(0,0,0),       RGB565(46,224,127), RGB565(255,158,27),  RGB565(255,208,0),   RGB565(23,21,10),
+    RGB565(255,59,48) },                                                                       // DT
+  { RGB565(0,0,0),       RGB565(22,4,4),     RGB565(200,70,58),   RGB565(255,90,74),   RGB565(122,42,34),
+    RGB565(166,58,48),   RGB565(74,20,16),   RGB565(34,8,6),      RGB565(200,40,28),   RGB565(255,106,85),
+    RGB565(0,0,0),       RGB565(255,138,112),RGB565(255,106,85),  RGB565(255,90,74),   RGB565(20,3,2),
+    RGB565(255,40,20) },                                                                       // NIGHT
+  { RGB565(0,0,0),       RGB565(20,26,36),   RGB565(232,232,232), RGB565(255,255,255), RGB565(140,148,158),
+    RGB565(207,211,216), RGB565(86,96,108),  RGB565(35,42,51),    RGB565(255,158,27),  RGB565(255,179,71),
+    RGB565(0,0,0),       RGB565(77,163,255), RGB565(255,158,27),  RGB565(255,158,27),  RGB565(26,20,10),
+    RGB565(240,110,200) },                                                                     // CB SAFE
+  { RGB565(2,10,4),      RGB565(10,31,15),   RGB565(108,240,140), RGB565(184,255,200), RGB565(47,122,69),
+    RGB565(88,200,116),  RGB565(31,90,48),   RGB565(14,42,22),    RGB565(51,255,102),  RGB565(51,255,102),
+    RGB565(2,16,6),      RGB565(184,255,200),RGB565(51,255,102),  RGB565(51,255,102),  RGB565(6,24,11),
+    RGB565(255,90,60) },                                                                       // PHOSPHOR
 };
+static const char *const ss_theme_names[SS_THEMES] = {"DAY", "DT", "NIGHT", "CB SAFE", "PHOSPHOR"};
+static const uint8_t ss_theme_next[SS_THEMES] = {4, 2, 0, 1, 3};   // DipStick's order: DT, NIGHT, DAY, PHOSPHOR, CB SAFE
 static const pixel_t *TH = ss_themes[0];
 #define C_BG     TH[K_BG]
+#define C_PANEL  TH[K_PANEL]
 #define C_TEXT   TH[K_TEXT]
+#define C_STRONG TH[K_STRONG]
 #define C_MUTED  TH[K_MUTED]
+#define C_PARA   TH[K_PARA]
 #define C_LINE   TH[K_LINE]
+#define C_RULE   TH[K_RULE]
 #define C_ACCENT TH[K_ACCENT]
+#define C_ATEXT  TH[K_ACCENT_TEXT]
+#define C_ONACC  TH[K_ON_ACCENT]
 #define C_GOOD   TH[K_GOOD]
 #define C_WARN   TH[K_WARN]
 #define C_BAD    TH[K_BAD]
-#define C_KEY    TH[K_KEY]
+#define C_KEY    TH[K_PANEL]
 #define C_TRACE  TH[K_TRACE]
-#define C_FOCUS  TH[K_FOCUS]
+#define C_FILL   TH[K_FILL]
+#define C_FOCUS  TH[K_ACCENT]
 #define C_WHITE  RGB565(255,255,255)
 #define C_BLACK  RGB565(0,0,0)
 
@@ -112,7 +142,10 @@ static struct {
   uint8_t band, power, atten, phase, iatt, fclose;   // TX Check; band SS_BANDS = custom
   uint8_t gmod, glevel, gstep, gon;         // Generator
   uint8_t hrange, sound, step, verdict;     // RFI Hunt, Is It Real?
-  uint8_t reset_arm, small, tile, lastv, hscr;   // hscr: the screen Help was opened from
+  uint8_t reset_arm, small, lastv, hscr;   // hscr: the screen Help was opened from
+  uint8_t fresh, ln, kmask, kmask_new, jog;  // jog: the jog switch has moved on this screen (show where it is)      // first draw of a screen; list rows (jog moves in them); soft keys shown
+  uint8_t kbi[4];                           // button index of each soft key, for the jog
+  char kl[4][12];                           // soft key labels, drawn after the screen
   uint8_t manfor;                           // Manual setup opened for: 0 the Manual graph, 1 Find noise, 2 Is it real?
   uint8_t grp;                              // band group shown in the band list
   uint8_t minput, matt, mrbw, kt, kn;       // Manual screen and keypad
@@ -200,7 +233,9 @@ static const struct { const char *name; uint8_t atten; } ss_powers[] = {
 #else
 #define SS_HARM 2
 #endif
-#define SS_THEME ((SS_CFG[3] >> 1) & 3)
+#define SS_THEME_RAW (((SS_CFG[3] >> 1) & 3) | ((SS_CFG[3] >> 2) & 4))   // flag bits 1, 2 and 4
+#define SS_THEME (SS_THEME_RAW < SS_THEMES ? SS_THEME_RAW : 0)
+static void ss_set_theme(int i) { SS_CFG[3] = (uint8_t)((SS_CFG[3] & ~0x16) | ((i & 3) << 1) | ((i & 4) << 2)); TH = ss_themes[i]; }
 
 //------------------------------------------------------------------------------
 // Text: DipStick anti-aliased fonts (dt_fonts.c on the Ultra, dt_fonts_basic.c on the Basic)
@@ -336,67 +371,44 @@ static const char *ss_watts_unit(float dbm) { return ss_watts(dbm) >= 1.0f ? "W"
 //------------------------------------------------------------------------------
 // Immediate mode widgets
 //------------------------------------------------------------------------------
-static void ss_go(uint8_t scr) { S.scr = scr; S.focus = 0; S.dirty = true; S.live = false; S.mark = -1; }
+static void ss_go(uint8_t scr) { S.scr = scr; S.focus = 0; S.dirty = true; S.live = false; S.mark = -1; S.fresh = 1; S.jog = 0; }
 
-// Filled box with rounded corners
-static void ss_rfill(int x, int y, int w, int h, pixel_t c) {
-  static const uint8_t rc[4] = {4, 2, 1, 1};
-  for (int i = 0; i < 4; i++) {
-    ss_fill(x + rc[i], y + i, w - 2 * rc[i], 1, c);
-    ss_fill(x + rc[i], y + h - 1 - i, w - 2 * rc[i], 1, c);
+// Outline of a box, t px thick
+static void ss_frame(int x, int y, int w, int h, int t, pixel_t c) {
+  ss_fill(x, y, w, t, c); ss_fill(x, y + h - t, w, t, c);
+  ss_fill(x, y, t, h, c); ss_fill(x + w - t, y, t, h, c);
+}
+// Same name kept for the few filled panels (verdict banner): DipStick's are square
+#define ss_rfill ss_fill
+// Small triangles: dir 0 down, 1 up, 2 right
+static void ss_tri(int cx, int cy, int s, int dir, pixel_t c) {
+  for (int i = 0; i < s; i++) {
+    int half = (dir == 2 ? s - i : s - i) ;
+    if (dir == 0) ss_fill(cx - half, cy - s / 2 + i, 2 * half, 1, c);
+    else if (dir == 1) ss_fill(cx - half, cy + s / 2 - i, 2 * half, 1, c);
+    else ss_fill(cx - s / 2 + i, cy - half, 1, 2 * half, c);
   }
-  ss_fill(x, y + 4, w, h - 8, c);
 }
-// Home tile icons, 16x16, drawn at s px per dot
-static const uint16_t ss_icons[6][16] = {
-  {0x0800,0x0800,0x0800,0x0800,0x3ff0,0x2010,0x2fd0,0x2850,0x2fd0,0x2010,0x2d90,0x2010,0x2d90,0x2010,0x3ff0,0x0000},
-  {0x07e0,0x0c30,0x1818,0x0018,0x0030,0x0060,0x00c0,0x0180,0x0180,0x0180,0x0000,0x0180,0x0180,0x0000,0x0000,0x0000},
-  {0x0000,0x0020,0x0020,0x0020,0x0820,0x0820,0x0828,0x0a28,0x2a28,0x2aaa,0x2aaa,0x2aaa,0x2aaa,0xffff,0x0000,0x0000},
-  {0x0000,0x0000,0x300c,0x4812,0x4812,0x8421,0x8421,0x0420,0x0240,0x0240,0x0180,0x0000,0x0000,0x0000,0x0000,0x0000},
-  {0x0fc0,0x1020,0x2010,0x2490,0x2b50,0x2010,0x1020,0x0fc0,0x0060,0x0030,0x0018,0x000c,0x0006,0x0000,0x0000,0x0000},
-  {0x0070,0x0088,0x0090,0x0124,0x027c,0x0480,0x0900,0x1200,0x2400,0x4800,0x7000,0x0000,0x0000,0x0000,0x0000,0x0000},
-};
-static void ss_icon(int x, int y, int id, int s, pixel_t c) {
-  for (int r = 0; r < 16; r++)
-    for (int k = 0; k < 16; ) {
-      if (!(ss_icons[id][r] & (0x8000 >> k))) { k++; continue; }
-      int k0 = k;
-      while (k < 16 && (ss_icons[id][r] & (0x8000 >> k))) k++;
-      ss_fill(x + k0 * s, y + r * s, (k - k0) * s, s, c);
-    }
+static void ss_upper(char *d, const char *s, int n) {   // DipStick writes keys and titles in capitals
+  int i = 0;
+  for (; s[i] && i < n - 1; i++) d[i] = (s[i] >= 'a' && s[i] <= 'z') ? s[i] - 32 : s[i];
+  d[i] = 0;
 }
 
-// A button: drawn in the draw pass, returns true when tapped or jog-pressed
+// A button: drawn in the draw pass, returns true when tapped or jog-pressed.
+// DipStick's look: a flat panel with a thin border; the chosen one filled with the accent.
 static bool ss_btn(int x, int y, int w, int h, const char *label, pixel_t bg, pixel_t fg) {
   int i = S.bi++;
   if (S.pass == P_DRAW) {
     if (S.live) return false;
-    if (i == S.focus) { ss_rfill(x, y, w, h, C_FOCUS); ss_rfill(x + 2, y + 2, w - 4, h - 4, bg); }
-    else ss_rfill(x, y, w, h, bg);
-    char l2[24];                                         // "line 1\nline 2", or a list row "Name\tvalue"
+    ss_fill(x, y, w, h, bg);
+    if (i == S.focus && S.jog) ss_frame(x, y, w, h, 2, C_ACCENT);
+    else if (bg != C_ACCENT) ss_frame(x, y, w, h, 1, C_LINE);
+    char l2[24];                                         // "line 1\nline 2"
     const char *nl = strchr(label, '\n');
-    const char *tab = strchr(label, '\t');
-    if (tab) nl = tab;
     int n1 = nl ? nl - label : (int)strlen(label), lines = nl ? 2 : 1;
     if (n1 > (int)sizeof l2 - 1) n1 = sizeof l2 - 1;
     memcpy(l2, label, n1); l2[n1] = 0;
-    if (S.tile) {                                        // Home tile: icon, name, then a hint (Ultra) or the name's second line (Basic)
-#ifdef TINYSA4
-      int sc = 3, s2 = T_SMALL; pixel_t c2 = C_MUTED;
-#else
-      int sc = 2, s2 = T_BIG; pixel_t c2 = fg;
-#endif
-      int ih = 16 * sc, y0 = y + (h - ih - 2 * S_PAD - ss_font_h(T_BIG) - ss_font_h(s2)) / 2;
-      ss_icon(x + w / 2 - ih / 2, y0, S.tile - 1, sc, C_ACCENT);
-      ss_text(x + w / 2, y0 + ih + S_PAD, 1, T_BIG, fg, bg, l2);
-      if (nl) ss_text(x + w / 2, y0 + ih + 2 * S_PAD + ss_font_h(T_BIG), 1, s2, c2, bg, nl + 1);
-      return false;
-    }
-    if (tab) {                                           // list row: name on the left, its value on the right
-      ss_text(x + 2 * S_PAD, y + (h - ss_font_h(T_BIG)) / 2, 0, T_BIG, fg, bg, l2);
-      ss_text(x + w - 2 * S_PAD, y + (h - ss_font_h(T_SMALL)) / 2, 2, T_SMALL, C_MUTED, bg, tab + 1);
-      return false;
-    }
     int size = S.small ? T_SMALL : T_BIG;
     if (size == T_BIG && (ss_width(T_BIG, l2) > w - 6 || (nl && ss_width(T_BIG, nl + 1) > w - 6) || lines * LINE_H(T_BIG) > h)) size = T_SMALL;
     int th = ss_font_h(size), lh = LINE_H(size);
@@ -410,15 +422,53 @@ static bool ss_btn(int x, int y, int w, int h, const char *label, pixel_t bg, pi
   if (hit) { S.pass = P_DONE; S.dirty = true; S.live = false; }
   return hit;
 }
-static bool ss_key(int k, const char *label) {           // bottom soft key 0..3
-  if (!label) { S.bi++; return false; }
-  int w = SW / 4;
-#ifndef TINYSA4
-  S.small = 1;                                           // Basic: one font for the whole key row
-#endif
-  bool r = ss_btn(k * w + 2, S_KEYS_Y + 3, w - 4, S_KEYS - 5, label, k == 3 ? C_ACCENT : C_KEY, k == 3 ? C_BG : C_TEXT);
-  S.small = 0;
-  return r;
+
+// Soft keys along the bottom, the way DipStick lays them out: the way out (key 0, Back)
+// at the far right, the main action (key 3) just left of it in the accent colour, keys 1
+// and 2 in order on the left. Only the keys in use are shown, sharing the width.
+// Labels are kept and the row is drawn after the screen (ss_keys_draw), so the layout
+// is known before anything is drawn; a tap uses the layout on the screen.
+// "v" and "^" draw as triangles (move down and up a list).
+static const uint8_t ss_korder[4] = {1, 2, 3, 0};
+static void ss_kgeom(uint8_t mask, int k, int *x, int *w) {
+  int n = 0, pos = -1;
+  for (int j = 0; j < 4; j++) if (mask & (1 << ss_korder[j])) { if (ss_korder[j] == k) pos = n; n++; }
+  int u = n ? SW / n : SW;
+  *x = pos * u; *w = pos == n - 1 ? SW - *x : u;
+}
+static bool ss_key(int k, const char *label) {
+  int i = S.bi++;
+  S.kbi[k] = (uint8_t)i;
+  if (!label) { S.kl[k][0] = 0; return false; }
+  ss_upper(S.kl[k], label, sizeof S.kl[k]);
+  S.kmask_new |= 1 << k;
+  if (S.pass != P_HIT || !(S.kmask & (1 << k))) return false;
+  int x, w;
+  ss_kgeom(S.kmask, k, &x, &w);
+  bool hit = (S.hx == -1) ? (i == S.focus) : (S.hx >= x && S.hx < x + w && S.hy >= S_KEYS_Y && S.hy < SH);
+  if (hit) { S.pass = P_DONE; S.dirty = true; S.live = false; }
+  return hit;
+}
+static void ss_keys_draw(bool live) {
+  uint8_t m = S.kmask_new;
+  S.kmask = m; S.kmask_new = 0;
+  if (live || !m) return;
+  ss_fill(0, S_KEYS_Y, SW, 1, C_ACCENT);
+  ss_fill(0, S_KEYS_Y + 1, SW, S_KEYS - 1, C_BG);
+  for (int k = 0; k < 4; k++) {
+    if (!(m & (1 << k))) continue;
+    int x, w;
+    ss_kgeom(m, k, &x, &w);
+    bool main = k == 3 && strcmp(S.kl[k], "MENU");       // MENU (back to the main menu) is never the main action
+    int bx = x + 2, bw = w - 4, by = S_KEYS_Y + 4, bh = S_KEYS - 7;
+    pixel_t bg = main ? C_ACCENT : C_PANEL, fg = main ? C_ONACC : C_ATEXT;
+    ss_fill(bx, by, bw, bh, bg);
+    if (S.kbi[k] == S.focus && S.jog) ss_frame(bx, by, bw, bh, 2, main ? C_STRONG : C_ACCENT);
+    else if (!main) ss_frame(bx, by, bw, bh, 1, C_LINE);
+    const char *l = S.kl[k];
+    if ((l[0] == 'V' || l[0] == '^') && !l[1]) ss_tri(x + w / 2, by + bh / 2, S_KEYS / 5, l[0] == 'V' ? 0 : 1, fg);
+    else ss_text(x + w / 2, by + (bh - ss_font_h(T_SMALL)) / 2, 1, T_SMALL, fg, bg, l);
+  }
 }
 static bool ss_back_at(int k) {                         // also answers a long press on the jog switch
   bool r = ss_key(k, "Back");
@@ -427,37 +477,47 @@ static bool ss_back_at(int k) {                         // also answers a long p
 }
 static bool ss_back(void) { return ss_back_at(0); }
 
+// Status bar, as DipStick's: the DT mark, the title in capitals, a "?" box (tap the bar
+// for Help), then cells from the right edge: battery, calibration, and one more if given
+static int ss_cell(int r, const char *s, pixel_t c) {
+  int w = ss_width(T_SMALL, s) + 2 * S_PAD;
+  r -= w;
+  ss_text(r + S_PAD, (S_BAR - 1 - ss_font_h(T_SMALL)) / 2, 0, T_SMALL, c, C_BG, s);
+  ss_fill(r, 0, 1, S_BAR - 1, C_LINE);
+  return r;
+}
 static void ss_title(const char *t, const char *right) {
   if (S.pass != P_DRAW || S.live) return;
-#ifdef TINYSA4
-  int size = T_BIG;
-#else
-  int size = T_SMALL;
-#endif
-  ss_fill(0, 0, SW, S_BAR - 2, C_BG);
-  ss_fill(0, S_BAR - 2, SW, 2, C_ACCENT);
-  ss_text(S_PAD, (S_BAR - 2 - ss_font_h(size)) / 2, 0, size, C_TEXT, C_BG, t);
-  int x = SW - S_PAD, ty = (S_BAR - 2 - ss_font_h(T_SMALL)) / 2;
-  int v = adc_vbat_read();                               // battery: a rough percentage from its voltage
+  char b[40];
+  int mw = ss_width(T_SMALL, "DT") + 2 * S_PAD, ty = (S_BAR - 1 - ss_font_h(T_SMALL)) / 2;
+  ss_fill(0, 0, SW, S_BAR - 1, C_BG);
+  ss_fill(0, S_BAR - 1, SW, 1, C_LINE);
+  ss_fill(0, 0, mw, S_BAR - 1, C_ACCENT);
+  ss_text(mw / 2, ty, 1, T_SMALL, C_ONACC, C_ACCENT, "DT");
+  int r = SW, v = adc_vbat_read();                       // battery: a rough percentage from its voltage
   if (v > 0) {
-    char b[8];
-    int pc = (v - 3300) / 9, by = (S_BAR - 2 - 9) / 2;
-    if (pc < 0) pc = 0;
-    if (pc > 100) pc = 100;
-    pixel_t c = pc < 15 ? C_BAD : C_MUTED;
-    x -= 20;
-    ss_fill(x, by, 18, 9, c); ss_fill(x + 18, by + 3, 2, 3, c);
-    ss_fill(x + 1, by + 1, 16, 7, C_BG);
-    ss_fill(x + 2, by + 2, pc * 14 / 100, 5, c);
+    int pc = (v - 3300) / 9;
+    pc = pc < 0 ? 0 : pc > 100 ? 100 : pc;
     int n = plot_printf(b, sizeof b - 1, "%d", pc);
     b[n] = '%'; b[n + 1] = 0;
-    x -= ss_text(x - 4, ty, 2, T_SMALL, C_MUTED, C_BG, b) + 12;
+    r = ss_cell(r, b, pc < 15 ? C_BAD : C_TEXT);
   }
-  // Level calibration: always said when it is missing; "Cal OK" when there is room for it
-  if (!config.input_is_calibrated) x -= ss_text(x, ty, 2, T_SMALL, C_BAD, C_BG, "No cal") + 8;
-  else if (SW > 400 || !right) x -= ss_text(x, ty, 2, T_SMALL, C_GOOD, C_BG, "Cal OK") + 8;
-  if (S.scr != SC_HELP) x -= ss_text(x, ty, 2, T_SMALL, C_BG, C_ACCENT, " ? ") + 8;   // tap the top bar: Help
-  if (right) ss_text(x, ty, 2, T_SMALL, C_MUTED, C_BG, right);
+  r = ss_cell(r, config.input_is_calibrated ? "CAL OK" : "NO CAL", config.input_is_calibrated ? C_TEXT : C_WARN);
+  // one more cell only if the whole title still fits; then the title, cut short if it
+  // must be, and the "?" box
+  int qw = S.scr != SC_HELP ? ss_font_h(T_SMALL) + 6 : 0;
+  ss_upper(b, t, sizeof b);
+  if (right && ss_width(T_SMALL, b) + ss_width(T_SMALL, right) + 4 * S_PAD + qw + 4 <= r - mw) r = ss_cell(r, right, C_TEXT);
+  int room = r - mw - 2 * S_PAD - qw - 4;
+  int n = strlen(b), o = n;
+  while (n > 1 && ss_width(T_SMALL, b) > room) b[--n] = 0;
+  if (n < o && n > 2) b[n - 1] = '.';
+  int x = mw + S_PAD + ss_text(mw + S_PAD, ty, 0, T_SMALL, C_ATEXT, C_BG, b) + 6;
+  if (qw) {
+    int qs = ss_font_h(T_SMALL) + 4, qy = (S_BAR - 1 - qs) / 2;
+    ss_frame(x, qy, qs, qs, 1, C_MUTED);
+    ss_text(x + qs / 2, qy + 2, 1, T_SMALL, C_MUTED, C_BG, "?");
+  }
 }
 // A line of static text (draw pass only, not on live redraws)
 static void ss_line(int x, int y, int align, int size, pixel_t c, const char *s) {
@@ -489,8 +549,62 @@ static int ss_grid(int n, int cols, int y0, int y1, const char *(*label)(int), i
   int gw = (SW - S_PAD) / cols, gh = (y1 - y0) / rows;
   for (int i = 0; i < n; i++) {
     int x = S_PAD + (i % cols) * gw, y = y0 + (i / cols) * gh;
-    if (ss_btn(x, y, gw - S_PAD, gh - S_PAD, label(i), i == sel ? C_ACCENT : C_KEY, i == sel ? C_BG : C_TEXT)) return i;
+    if (ss_btn(x, y, gw - S_PAD, gh - S_PAD, label(i), i == sel ? C_ACCENT : C_KEY, i == sel ? C_ONACC : C_TEXT)) return i;
   }
+  return -1;
+}
+
+// A list, as DipStick's menus: one row per item, numbered 01, 02 ..., the name large on
+// the left and its value small on the right ("Name\tvalue"; a value starting with '+' is
+// drawn in the good colour, '!' in the warning colour). The row the jog is on is lit,
+// with the accent bar on the left and an arrow. Tapping a row opens it; so does Open.
+// Returns the row opened, or -1. sel: the row to light first.
+static int ss_list(int n, int y0, const char *(*label)(int), int sel) {
+  if (S.fresh && sel >= 0 && sel < n) S.focus = sel;
+  S.ln = n;
+  int rh = (S_KEYS_Y - y0) / (n ? n : 1);
+  if (rh > S_ROW) rh = S_ROW;
+  for (int i = 0; i < n; i++) {
+    int y = y0 + i * rh, b = S.bi++;
+    if (S.pass == P_HIT) {
+      bool hit = S.hx == -1 ? b == S.focus : (S.hy >= y && S.hy < y + rh && S.hy < S_KEYS_Y);
+      if (hit) { S.focus = b; S.pass = P_DONE; S.dirty = true; S.live = false; return i; }
+      continue;
+    }
+    if (S.pass != P_DRAW || S.live) continue;
+    bool on = b == S.focus;
+    pixel_t bg = on ? C_PANEL : C_BG, fg = on ? C_ATEXT : C_TEXT;
+    ss_fill(0, y, SW, rh - 1, bg);
+    ss_fill(0, y + rh - 1, SW, 1, C_RULE);
+    if (on) ss_fill(0, y, 6, rh - 1, C_ACCENT);
+    char num[4] = {(char)('0' + (i + 1) / 10), (char)('0' + (i + 1) % 10), 0, 0};
+    int x = 2 * S_PAD + 2, sh = ss_font_h(T_SMALL), bh = ss_font_h(T_BIG);
+    x += ss_text(x, y + (rh - sh) / 2, 0, T_SMALL, C_MUTED, bg, num) + S_PAD;
+    const char *l = label(i), *tab = strchr(l, '\t');
+    char nm[24];
+    int k = tab ? tab - l : (int)strlen(l);
+    if (k > (int)sizeof nm - 1) k = sizeof nm - 1;
+    memcpy(nm, l, k); nm[k] = 0;
+    int lw = ss_text(x, y + (rh - bh) / 2, 0, T_BIG, fg, bg, nm);
+    int r = SW - 2 * S_PAD;
+    if (on) { ss_tri(r - 4, y + rh / 2, 6, 2, C_ATEXT); r -= 16; }
+    if (tab && tab[1]) {
+      const char *v = tab + 1;
+      pixel_t vc = *v == '+' ? C_GOOD : *v == '!' ? C_WARN : on ? C_ATEXT : C_MUTED;
+      if (*v == '+' || *v == '!') v++;
+      if (r - ss_width(T_SMALL, v) > x + lw + S_PAD) ss_text(r, y + (rh - sh) / 2, 2, T_SMALL, vc, bg, v);
+    }
+  }
+  return -1;
+}
+// The keys under a list: down, up, Open, and Back if there is a way back.
+// Returns the row to open (Open pressed), -2 for Back, or -1.
+static int ss_list_keys(int n, bool back) {
+  if (back ? ss_back() : ss_key(0, NULL)) return -2;
+  int f = S.focus < n ? S.focus : 0;
+  if (ss_key(1, "v")) { S.focus = (uint8_t)((f + 1) % n); return -1; }
+  if (ss_key(2, "^")) { S.focus = (uint8_t)((f + n - 1) % n); return -1; }
+  if (ss_key(3, "Open")) return f;
   return -1;
 }
 
@@ -557,7 +671,14 @@ static float ss_max_near(freq_t f, freq_t w) {           // highest level within
 //------------------------------------------------------------------------------
 // Spectrum plot, drawn in vertical strips through spi_buffer (with grid, no flicker)
 //------------------------------------------------------------------------------
+static pixel_t ss_mix(pixel_t a, pixel_t b, int n) {   // n/16 of a over b
+  uint16_t A = SS_SWAP(a), B = SS_SWAP(b);
+  int r = ((A >> 11) * n + (B >> 11) * (16 - n)) / 16, g = (((A >> 5) & 63) * n + ((B >> 5) & 63) * (16 - n)) / 16;
+  int bl = ((A & 31) * n + (B & 31) * (16 - n)) / 16;
+  return SS_SWAP((uint16_t)(r << 11 | g << 5 | bl));
+}
 static void ss_plot(int px, int py, int pw, int ph, float top) {
+  pixel_t fill = ss_mix(C_TRACE, C_BG, 6);              // under the trace: the trace colour, faded
   int cols = SPI_BUFFER_SIZE / ph;
   if (cols > 32) cols = 32;
   int16_t yv[32];
@@ -579,8 +700,8 @@ static void ss_plot(int px, int py, int pw, int ph, float top) {
       for (int k = 0; k < c; k++) {
         int x = x0 + k;
         pixel_t p = C_BG;
-        if (grid || (x % (pw / 10)) == 0) p = C_LINE;
-        if (r >= yv[k]) p = r == yv[k] ? C_TEXT : C_TRACE;
+        if (grid || (x % (pw / 10)) == 0) p = C_RULE;
+        if (r >= yv[k]) p = r <= yv[k] + 1 ? C_TRACE : fill;
         if (x == mcol) p = C_ACCENT;
         *b++ = p;
       }
@@ -599,16 +720,41 @@ static float ss_plot_top(float peak) {
 //------------------------------------------------------------------------------
 // Shared screen parts
 //------------------------------------------------------------------------------
-static const char *ss_band_label(int i) { return ss_bands[ss_groups[S.grp].first + i].name; }
-static const char *ss_group_label(int i) { return i < SS_GROUPS ? ss_groups[i].label : "Custom\nyour frequency"; }
-static const char *ss_power_label(int i) { return ss_powers[i].name; }
+static const char *ss_band_label(int i) {              // "2m\t144 - 148 MHz"
+  static char b[32];
+  const ss_band_t *bd = &ss_bands[ss_groups[S.grp].first + i];
+  if (bd->hi < 30000) plot_printf(b, sizeof b, "%s\t%d.%03d - %d.%03d", bd->name, (int)(bd->lo / 1000), (int)(bd->lo % 1000), (int)(bd->hi / 1000), (int)(bd->hi % 1000));
+  else plot_printf(b, sizeof b, "%s\t%d - %d MHz", bd->name, (int)(bd->lo / 1000), (int)((bd->hi + 999) / 1000));
+  return b;
+}
+static const char *ss_group_label(int i) {             // "HF\n160m - 10m" -> a list row "HF\t160m - 10m"
+  static char b[32];
+  const char *l = i < SS_GROUPS ? ss_groups[i].label : (S.bfor == BF_SCAN || S.bfor == BF_REAL) ? "Custom\nyour range" : "Custom\nyour frequency";
+  strncpy(b, l, sizeof b - 1);
+  char *nl = strchr(b, '\n');
+  if (nl) *nl = '\t';
+  return b;
+}
+static const char *ss_power_label(int i) {
+  static char b[40];
+  plot_printf(b, sizeof b, "Up to %s\tabout %d dB of pads", ss_powers[i].name, ss_powers[i].atten);
+  return b;
+}
 static const char *ss_range_label(int i) { return i < SS_RANGES ? ss_ranges[i].name : "Custom range"; }
+static const char *ss_range_row(int i) {
+  static char b[32];
+  if (i == SS_RANGES) return "Custom\tyour range";
+  plot_printf(b, sizeof b, "%s\t%d - %d MHz", i == 0 ? "HF" : i == 1 ? "VHF" : "UHF", (int)(ss_ranges[i].lo / 1000), (int)(ss_ranges[i].hi / 1000));
+  return b;
+}
 
 static void ss_open_band_list(uint8_t purpose, uint8_t back) { S.bfor = purpose; S.back = back; ss_go(SC_GROUPS); }
 
 #ifndef SS_ONLY
 // Leave to the stock tinySA screens
+static void ss_orient(bool port);
 static void ss_expert(void) {
+  ss_orient(false);
   S.active = false;
 #ifdef TINYSA4
   pwm_stop();
@@ -627,38 +773,52 @@ static void ss_save(void) { config_save(); }
 //------------------------------------------------------------------------------
 // HOME
 //------------------------------------------------------------------------------
-#ifdef TINYSA4
-static const char *const ss_home_items[6] = {"Check my radio\nWatts + harmonics", "Is it real?\nSpot fake signals", "Scan a band\nSee what's on air",
-                                             "Test a receiver\nSignal generator", "Find noise\nHunt down RFI", "Settings\nTheme, calibrate"};
-#else
-static const char *const ss_home_items[6] = {"Check my\nradio", "Is it\nreal?", "Scan a\nband", "Test a\nreceiver", "Find\nnoise", "Settings"};
-#endif
+// The main menu, a numbered list as DipStick's. Rows: the jobs, then Manual, Calibrate,
+// Settings, and Expert (the stock screens) on the Ultra.
 static void ss_man_start(void);
 static void ss_man_range(void);
 static void ss_keypad(uint8_t target);
 enum { KT_START, KT_STOP, KT_LEVEL, KT_10MHZ, KT_FREQ };
+#ifdef SS_ONLY
+#define SS_HOME_N 8
+#else
+#define SS_HOME_N 9
+#endif
+static const char *ss_home_row(int i) {
+  static const char *const name[] = {"Check my radio", "Is it real?", "Scan a band", "Test a receiver", "Find noise",
+                                     "Manual", "Calibrate", "Settings", "Expert"};
+  static char b[40];
+  const char *v = "";
+  switch (i) {
+  case 0: if (SS_CFG[0] && SS_CFG[2]) { plot_printf(b, sizeof b, "Check my radio\t%s, %s", ss_bands[SS_CFG[0] - 1].name, ss_powers[SS_CFG[2] - 1].name); return b; }
+          v = "watts, harmonics"; break;
+  case 1: v = "real or ghost"; break;
+  case 3: v = "signal out"; break;
+  case 4: v = "hunt RFI"; break;
+  case 6: v = config.input_is_calibrated ? "+OK" : "!START HERE"; break;
+  case 7: v = ss_theme_names[SS_THEME]; break;
+  case 8: v = "stock screens"; break;
+  }
+  plot_printf(b, sizeof b, "%s\t%s", name[i], v);
+  return b;
+}
 static void scr_home(void) {
   ss_title(SS_NAME, SS_VERSION);
-  int i = -1, gw = (SW - S_PAD) / 3, gh = (S_KEYS_Y - S_TOP) / 2;
-  for (int k = 0; k < 6; k++) {
-    S.tile = k + 1;
-    if (ss_btn(S_PAD + (k % 3) * gw, S_TOP + (k / 3) * gh, gw - S_PAD, gh - S_PAD, ss_home_items[k], C_KEY, C_TEXT)) i = k;
-  }
-  S.tile = 0;
-#ifdef SS_ONLY
-  if (ss_key(0, "Manual")) { ss_man_start(); return; }   // set everything by hand
-#else
-  if (ss_key(0, "Expert")) { ss_expert(); return; }
-#endif
-  ss_key(1, NULL); ss_key(2, NULL);
-  if (ss_key(3, "About")) ss_go(SC_ABOUT);
+  int i = ss_list(SS_HOME_N, S_BAR, ss_home_row, -1);
+  int k = ss_list_keys(SS_HOME_N, false);
+  if (k >= 0) i = k;
   switch (i) {
   case 0: ss_go(SS_CFG[0] && SS_CFG[1] && SS_CFG[2] ? SC_TX_REPEAT : SC_TX_POWER); break;
   case 1: ss_open_band_list(BF_REAL, SC_HOME); break;
   case 2: ss_open_band_list(BF_SCAN, SC_HOME); break;
   case 3: ss_open_band_list(BF_GEN, SC_HOME); break;
   case 4: ss_go(SC_HUNT_RANGE); break;
-  case 5: ss_go(SC_SETTINGS); break;
+  case 5: ss_man_start(); break;
+  case 6: ss_go(SC_HEALTH); break;
+  case 7: ss_go(SC_SETTINGS); break;
+#ifndef SS_ONLY
+  case 8: ss_expert(); break;
+#endif
   }
 }
 
@@ -686,8 +846,10 @@ static void ss_real_setup(void);
 static void scr_groups(void) {
   ss_title(ss_job_title[S.bfor], NULL);
   int last = (int)SS_CFG[0] - 1, g = last < SS_HF ? 0 : last < SS_HAM ? 1 : 2;
-  int i = ss_grid(SS_GROUPS + 1, 2, S_TOP, S_KEYS_Y, ss_group_label, last >= 0 ? g : -1);
-  if (ss_back()) { ss_go(S.back); return; }
+  int i = ss_list(SS_GROUPS + 1, S_BAR, ss_group_label, last >= 0 ? g : -1);
+  int k = ss_list_keys(SS_GROUPS + 1, true);
+  if (k == -2) { ss_go(S.back); return; }
+  if (k >= 0) i = k;
   if (i == SS_GROUPS) {                                  // Custom: a range (Scan a band, Is it real?) or one frequency
     if (S.bfor == BF_SCAN) ss_man_start();
     else if (S.bfor == BF_REAL) ss_real_setup();
@@ -698,8 +860,10 @@ static void scr_groups(void) {
 static void scr_bands(void) {
   ss_title(ss_job_title[S.bfor], ss_groups[S.grp].label[0] == 'H' ? "HF" : S.grp == 1 ? "VHF / UHF" : "Other radios");
   int n = ss_band_count(), f = ss_groups[S.grp].first;
-  int i = ss_grid(n, 4, S_TOP, S_KEYS_Y, ss_band_label, (int)SS_CFG[0] - 1 - f);   // 4 across: room for every name
-  if (ss_back()) { ss_go(SC_GROUPS); return; }
+  int i = ss_list(n, S_BAR, ss_band_label, (int)SS_CFG[0] - 1 - f);
+  int k = ss_list_keys(n, true);
+  if (k == -2) { ss_go(SC_GROUPS); return; }
+  if (k >= 0) i = k;
   if (i >= 0) ss_band_chosen(f + i);
 }
 
@@ -748,9 +912,11 @@ static void scr_ultra(void) {
 static void scr_tx_power(void) {
   ss_title("Check my radio 1/3: power", NULL);
   int y = ss_para(S_TOP, T_BIG, C_TEXT, "How much power does the radio put out?");
-  y = ss_para(y, T_SMALL, C_MUTED, "Pick the next size up. Use FM or CW: a steady carrier.");
-  int i = ss_grid(SS_POWERS, 4, y + S_PAD, S_KEYS_Y - S_PAD, ss_power_label, (int)SS_CFG[2] - 1);
-  if (ss_back()) { ss_go(SC_HOME); return; }
+  y = ss_para(y, T_SMALL, C_PARA, "Pick the next size up. Use FM or CW: a steady carrier.");
+  int i = ss_list(SS_POWERS, y, ss_power_label, (int)SS_CFG[2] - 1);
+  int k = ss_list_keys(SS_POWERS, true);
+  if (k == -2) { ss_go(SC_HOME); return; }
+  if (k >= 0) i = k;
   if (i >= 0) {
     S.power = i; SS_CFG[2] = i + 1;
     if (SS_CFG[1] == 0) SS_CFG[1] = ss_powers[i].atten / 10 * 10;
@@ -794,7 +960,7 @@ static void scr_tx_ready(void) {
   // Arrow at the left edge, pointing at the jack: HIGH is the upper one, LOW the lower
   bool high = ss_need_high(KHZ(ss_bd()->hi));
   if (S.pass == P_DRAW && !S.live) {
-    int ay = high ? S_TOP + 10 : S_KEYS_Y + S_KEYS / 2;
+    int ay = high ? S_TOP + 10 : S_KEYS_Y - 12;          // LOW: just above the key row
     for (int i = 0; i < 16; i++) ss_fill(i, ay - i / 2, 1, i + 1, C_ACCENT);
     ss_fill(16, ay - 3, 14, 7, C_ACCENT);
     ss_text(34, ay - ss_font_h(T_BIG) / 2, 0, T_BIG, C_ACCENT, C_BG, high ? "HIGH" : "LOW");
@@ -805,13 +971,8 @@ static void scr_tx_ready(void) {
   y = ss_para(y, T_BIG, C_TEXT, b);
   y = ss_para(y, T_BIG, C_TEXT, "2. Tap Start.\n3. Key the radio (FM or CW).");
   ss_para(y, T_SMALL, C_MUTED, "A red screen means: stop and add attenuation.");
-#ifdef TINYSA4
   if (ss_back()) { ss_open_band_list(BF_TX, SC_TX_ATTEN); return; }
   ss_key(1, NULL);
-#else
-  ss_key(0, NULL);                                       // the LOW arrow sits here
-  if (ss_back_at(1)) { ss_open_band_list(BF_TX, SC_TX_ATTEN); return; }
-#endif
   ss_key(2, NULL);
   if (ss_key(3, "Start")) {
     ss_sa(KHZ(ss_bd()->lo) - KHZ(ss_bd()->hi - ss_bd()->lo) / 10,
@@ -918,7 +1079,7 @@ static void scr_tx_live(void) {
   ss_title("Check my radio", ss_bd()->name);
   if (ss_back()) { set_external_gain(0); ss_go(SC_TX_READY); return; }
   ss_key(1, NULL); ss_key(2, NULL);
-  if (ss_key(3, "Home")) { set_external_gain(0); ss_go(SC_HOME); return; }
+  if (ss_key(3, "Menu")) { set_external_gain(0); ss_go(SC_HOME); return; }
   if (S.pass != P_DRAW) return;
   int y = S_TOP, cw = SW - 2 * S_PAD, hh = ss_font_h(T_HUGE);
   float in = S.fund - S.atten;
@@ -995,7 +1156,7 @@ static void scr_tx_live(void) {
   int state = pend ? 9 : worst * 2 + cant;
   if (state != S.lastv) {
     static const char *const bt[] = {"POWER MEASURED", "YOUR RADIO LOOKS CLEAN", "CLOSE TO THE LIMIT", "HARMONICS TOO STRONG"};
-    static const uint8_t bc[] = {K_KEY, K_GOOD, K_WARN, K_BAD};
+    static const uint8_t bc[] = {K_PANEL, K_GOOD, K_WARN, K_BAD};
     const char *t = pend ? "Measuring harmonics..." : (worst == HV_PASS && cant) ? "CLEAN, AS FAR AS I CAN SEE" : bt[worst];
     pixel_t bg = TH[bc[pend ? 0 : worst]], fg = (pend || worst == HV_NONE) ? C_TEXT : worst == HV_FAIL ? C_WHITE : C_BG;
     ss_rfill(S_PAD, by, cw, bh, bg);
@@ -1083,7 +1244,7 @@ static void scr_scan(void) {
   if (ss_back()) { ss_open_band_list(S.bfor, SC_HOME); return; }
   if (ss_key(1, "Peak")) { S.mark = ss_peak(true); S.live = true; S.dirty = false; return; }
   if (ss_key(2, "Bands")) { ss_open_band_list(S.bfor, SC_HOME); return; }
-  if (ss_key(3, real || S.mark >= 0 ? "Is it real?" : NULL)) {
+  if (ss_key(3, real || S.mark >= 0 ? (SW < 300 ? "Real?" : "Is it real?") : NULL)) {
     if (S.mark < 0) S.mark = ss_peak(true);
     if (S.mark >= 0) { S.fmark = getFrequency(S.mark); S.step = 0; S.verdict = RV_NONE; ss_real_step(); ss_go(SC_REAL); }
     return;
@@ -1121,9 +1282,9 @@ static void scr_real(void) {
   char b[48];
   ss_title("Is it real?", ss_bd()->name);
   if (ss_back()) { ss_scan_start(); return; }
-  ss_key(1, NULL);
-  if (ss_key(2, S.verdict ? "Again" : NULL)) { S.step = 0; S.verdict = RV_NONE; ss_real_step(); return; }
-  if (ss_key(3, "Home")) { ss_go(SC_HOME); return; }
+  if (ss_key(1, "Menu")) { ss_go(SC_HOME); return; }
+  ss_key(2, NULL);
+  if (ss_key(3, S.verdict ? "Again" : NULL)) { S.step = 0; S.verdict = RV_NONE; ss_real_step(); return; }
   if (S.pass != P_DRAW) return;
   int y = S_TOP, cw = SW - 2 * S_PAD;
   ss_fmt_mhz(b, sizeof b, S.fmark);
@@ -1222,9 +1383,11 @@ static void scr_gen(void) {
 //------------------------------------------------------------------------------
 static void scr_hunt_range(void) {
   ss_title("Find noise: range", NULL);
-  int y = ss_para(S_TOP, T_SMALL, C_MUTED, "Put the antenna on, then walk around: the meter goes up near the source.");
-  int i = ss_grid(SS_RANGES + 1, 2, y, S_KEYS_Y, ss_range_label, -1);
-  if (ss_back()) { ss_go(SC_HOME); return; }
+  int y = ss_para(S_TOP, T_SMALL, C_PARA, "Put the antenna on, then walk around: the meter goes up near the source.");
+  int i = ss_list(SS_RANGES + 1, y, ss_range_row, S.hrange);
+  int k = ss_list_keys(SS_RANGES + 1, true);
+  if (k == -2) { ss_go(SC_HOME); return; }
+  if (k >= 0) i = k;
   if (i == SS_RANGES) {                                  // a range of your own, to leave out strong stations
     S.manfor = 1;
     if (S.mf1 == 0) ss_man_range();
@@ -1259,7 +1422,7 @@ static void scr_hunt(void) {
 #else
   ss_key(2, NULL);
 #endif
-  if (ss_key(3, "Home")) {
+  if (ss_key(3, "Menu")) {
 #ifdef TINYSA4
     pwm_stop();
 #endif
@@ -1305,9 +1468,11 @@ static void scr_hunt(void) {
 // HEALTH CHECK: level cal, self test, touch cal, factory reset
 //------------------------------------------------------------------------------
 #ifdef SS_ONLY
-static const char *const ss_hc_items[] = {"Level Cal\nLOW jack", "Level Cal\nHIGH jack", "Self Test", "Touch Cal", "Touch Test", "Frequency\ncal"};
+static const char *const ss_hc_items[] = {"Level Cal\tLOW jack", "Level Cal\tHIGH jack", "Self Test\tabout a minute", "Touch Cal\ttap the crosses", "Touch Test\tdraw to check", "Frequency cal\t10 MHz out"};
+#define SS_HC_N 6
 #else
-static const char *const ss_hc_items[] = {"Level Cal", "Self Test", "Touch Cal"};
+static const char *const ss_hc_items[] = {"Level Cal\texact dBm", "Self Test\tabout a minute", "Touch Cal\ttap the crosses"};
+#define SS_HC_N 3
 #endif
 static const char *ss_hc_label(int i) { return ss_hc_items[i]; }
 
@@ -1329,7 +1494,9 @@ static void ss_busy_head(bool cal) {
   ss_text(SW / 2, S_PAD, 1, T_BIG, C_WHITE, C_BLACK, cal ? "Level Cal is running" : "Self Test is running");
   ss_text(SW / 2, S_PAD + LINE_H(T_BIG), 1, T_SMALL, C_WHITE, C_BLACK, "Leave the cable connected and wait.");
 }
+static void ss_orient(bool port);
 static void ss_handoff(uint8_t mode) {
+  ss_orient(false);                                      // the stock routines draw in landscape
   S.ret_pending = 1;
   S.scr = SC_BUSY; S.dirty = false; S.live = true; S.bn = 0;
   ss_tdone = ss_tfail = 0; ss_tcause = NULL;
@@ -1356,6 +1523,7 @@ void ss_test_screen(void) {
 }
 #else
 static void ss_handoff(uint8_t mode) {                   // run a stock routine, come back after
+  ss_orient(false);
   S.active = false; S.ret_pending = 1;
   reset_settings(M_LOW);
   set_external_gain(0);
@@ -1369,24 +1537,24 @@ static void ss_handoff(uint8_t mode) {                   // run a stock routine,
 
 // SETTINGS: everything about the tinySA itself in one place, as a list of rows
 // with the current value on the right, the way DipStick's menus work
-// Rows: 0 Theme, 1 Brightness, 2 Sound, 3 Ultra mode, 4 Limits, 5 Calibrate, 6 Update, 7 Factory reset
+// Rows: 0 Theme, 1 Brightness, 2 Sound, 3 Ultra mode, 4 Limits, 5 Calibrate (on the main menu
+// now), 6 Update, 7 Factory reset, 8 About
 #ifdef TINYSA4
-static const uint8_t ss_set_items[] = {0, 1, 2, 3, 4, 5, 6, 7};
+static const uint8_t ss_set_items[] = {0, 1, 2, 3, 4, 6, 7, 8};
 #else
-static const uint8_t ss_set_items[] = {0, 4, 5, 6, 7};  // the Basic has no brightness control, tone or Ultra mode
+static const uint8_t ss_set_items[] = {0, 4, 6, 7, 8};  // the Basic has no brightness control, tone or Ultra mode
 #endif
 #define SS_SET_N ((int)sizeof ss_set_items)
 static int ss_set_item(int i) { return ss_set_items[i]; }
 static const char *ss_set_row(int i) {
-  static const char *const name[] = {"Theme", "Brightness", "Sound", "Ultra mode", "Limits", "Calibrate", "Firmware", "Factory reset"};
-  static const char *const th[] = {"Day", "Dark", "Blue", "CB safe"};
+  static const char *const name[] = {"Theme", "Brightness", "Sound", "Ultra mode", "Limits", "Calibrate", "Firmware", "Factory reset", "About"};
   static char b[40];
   const char *v = "";
 #ifdef TINYSA4
   char n[8];
 #endif
   switch (i = ss_set_item(i)) {
-  case 0: v = th[SS_THEME]; break;
+  case 0: v = ss_theme_names[SS_THEME]; break;
 #ifdef TINYSA4
   case 1: { int k = plot_printf(n, sizeof n - 1, "%d", config._brightness); n[k] = '%'; n[k + 1] = 0; v = n; break; }
   case 2: v = (SS_CFG[3] & SSF_SOUND) ? "On" : "Off"; break;
@@ -1395,15 +1563,19 @@ static const char *ss_set_row(int i) {
   case 4: v = (SS_CFG[3] & SSF_CEPT) ? "CEPT" : "FCC"; break;
   case 5: v = config.input_is_calibrated ? "OK" : "Not done"; break;
   case 6: v = SS_VERSION; break;
+  case 8: v = "credits"; break;
   }
   plot_printf(b, sizeof b, "%s\t%s", name[i], v);
   return b;
 }
 static void scr_settings(void) {
   ss_title("Settings", NULL);
-  int i = ss_grid(SS_SET_N, SW > 400 ? 2 : 1, S_TOP, S_KEYS_Y, ss_set_row, -1);
+  int i = ss_list(SS_SET_N, S_BAR, ss_set_row, -1);
+  int k = ss_list_keys(SS_SET_N, true);
+  if (k == -2) { config_save(); ss_go(SC_HOME); return; }   // one save for whatever was changed
+  if (k >= 0) i = k;
   if (i >= 0) switch (ss_set_item(i)) {
-  case 0: i = (SS_THEME + 1) & 3; SS_CFG[3] = (SS_CFG[3] & ~6) | (i << 1); TH = ss_themes[i]; break;
+  case 0: ss_set_theme(ss_theme_next[SS_THEME]); break;
 #ifdef TINYSA4
   case 1:                                                // 20, 40 ... 100 %, then round again
     config._brightness = config._brightness >= 100 ? 20 : (config._brightness / 20 + 1) * 20;
@@ -1419,8 +1591,8 @@ static void scr_settings(void) {
   case 5: ss_go(SC_HEALTH); return;
   case 6: ss_go(SC_DFU); return;
   case 7: S.reset_arm = 0; ss_go(SC_HC_RESET); return;
+  case 8: ss_go(SC_ABOUT); return;
   }
-  if (ss_back()) { config_save(); ss_go(SC_HOME); }      // one save for whatever was changed
 }
 
 // HELP: one short page for the screen it was opened from (tap the top bar)
@@ -1443,7 +1615,7 @@ static void scr_help(void) {
   case SC_HUNT_RANGE: case SC_HUNT:
     t = "Put an antenna on and walk around. The number rises as you get closer to the noise."; break;
   case SC_HOME:
-    t = "Tap a job. Back is at the bottom left of every screen. A long press on the jog switch also goes back."; break;
+    t = "Tap a job, or move with the arrows and tap Open. Back is at the bottom right of every screen. A long press on the jog switch also goes back."; break;
   default:
     t = "Tap a row to change it. Level Cal makes the readings exact. Self Test checks that the tinySA works."; break;
   }
@@ -1454,23 +1626,27 @@ static void scr_help(void) {
 static void scr_health(void) {
   ss_title("Calibrate", NULL);
 #ifdef SS_ONLY
-  int i = ss_grid(6, 3, S_TOP, S_KEYS_Y, ss_hc_label, -1);
-  if (ss_back()) { ss_go(SC_SETTINGS); return; }
+  int i = ss_list(SS_HC_N, S_BAR, ss_hc_label, -1);
+  int k = ss_list_keys(SS_HC_N, true);
+  if (k == -2) { ss_go(SC_HOME); return; }
+  if (k >= 0) i = k;
   switch (i) {
   case 0: ss_go(SC_HC_CAL); break;
   case 1: ss_sa((freq_t)HIGH_MIN_FREQ_MHZ * 1000000, (freq_t)HIGH_MAX_FREQ_MHZ * 1000000, false); ss_go(SC_CALH); break;
   case 2: ss_go(SC_HC_TEST); break;
-  case 3: touch_cal_exec(); ss_go(SC_HEALTH); break;
-  case 4: touch_draw_test(); ss_go(SC_HEALTH); break;
+  case 3: ss_orient(false); touch_cal_exec(); ss_go(SC_HEALTH); break;
+  case 4: ss_orient(false); touch_draw_test(); ss_go(SC_HEALTH); break;
   case 5: set_refer_output(2); ss_go(SC_FREQCAL); break;         // 10 MHz on the calibration output
   }
 #else
-  int i = ss_grid(3, 3, S_TOP, S_KEYS_Y, ss_hc_label, -1);
-  if (ss_back()) { ss_go(SC_SETTINGS); return; }
+  int i = ss_list(SS_HC_N, S_BAR, ss_hc_label, -1);
+  int k = ss_list_keys(SS_HC_N, true);
+  if (k == -2) { ss_go(SC_HOME); return; }
+  if (k >= 0) i = k;
   switch (i) {
   case 0: ss_go(SC_HC_CAL); break;
   case 1: ss_go(SC_HC_TEST); break;
-  case 2: touch_cal_exec(); ss_go(SC_HEALTH); break;
+  case 2: ss_orient(false); touch_cal_exec(); ss_go(SC_HEALTH); break;
   }
 #endif
 }
@@ -1750,7 +1926,7 @@ static void scr_dfu(void) {
           );
   if (ss_back()) { ss_go(SC_SETTINGS); return; }
   ss_key(1, NULL); ss_key(2, NULL);
-  if (ss_key(3, "Enter DFU")) enter_dfu();
+  if (ss_key(3, "Enter DFU")) { ss_orient(false); enter_dfu(); }
 }
 
 //------------------------------------------------------------------------------
@@ -1791,18 +1967,37 @@ static void scr_about(void) {
     ss_text(SW / 4, y, 1, T_SMALL, C_TEXT, C_BG, "Buy me a coffee");
     ss_text(SW / 4 + gap, y, 1, T_SMALL, C_TEXT, C_BG, "Subscribe: Dude Tested");
   }
-  if (ss_back()) ss_go(SC_HOME);
-  ss_key(1, NULL); ss_key(2, NULL);
-#ifndef SS_ONLY
-  if (ss_key(3, "Expert")) ss_expert();
-#endif
+  if (ss_back()) ss_go(SC_SETTINGS);
 }
 
 //------------------------------------------------------------------------------
 // Dispatch
 //------------------------------------------------------------------------------
+// Which way the screen is turned: Check my radio (and the band list, keypad and Help
+// opened from it) in landscape, everything else in portrait
+static bool ss_tx_scr(uint8_t s) {
+  return s == SC_TX_POWER || s == SC_TX_ATTEN || s == SC_TX_READY || s == SC_TX_LIVE || s == SC_TX_REPEAT;
+}
+static bool ss_wants_port(void) {
+  uint8_t s = S.scr == SC_HELP ? S.hscr : S.scr;
+  if (ss_tx_scr(s)) return false;
+  if (S.bfor == BF_TX && (s == SC_GROUPS || s == SC_BANDS || (s == SC_KEYPAD && S.kt == KT_FREQ))) return false;
+#ifdef TINYSA4
+  if (s == SC_ULTRA && S.after_ultra == BF_TX) return false;
+#endif
+  return s != SC_BUSY;
+}
+static void ss_orient(bool port) {
+  if (port == ss_port) return;
+  ss_port = port;
+  ili9341_portrait(port);
+  ss_sw = port ? LCD_HEIGHT : LCD_WIDTH;
+  ss_sh = port ? LCD_WIDTH : LCD_HEIGHT;
+}
+
 static void ss_screen(void) {
-  S.bi = 0;
+  bool live = S.live;                                    // a live redraw leaves the keys alone
+  S.bi = 0; S.ln = 0; S.kmask_new = 0;
   switch (S.scr) {
   case SC_HOME:       scr_home(); break;
   case SC_TX_POWER:   scr_tx_power(); break;
@@ -1836,12 +2031,14 @@ static void ss_screen(void) {
   case SC_FREQCAL:    scr_freqcal(); break;
 #endif
   }
+  if (S.pass == P_DRAW) ss_keys_draw(live);
 }
 
 static void ss_render(void) {
   if (!S.active) return;
   if (S.dirty) {
     S.dirty = false; S.live = false;
+    ss_orient(ss_wants_port());
     ss_fill(0, 0, SW, SH, C_BG);
   }
   uint8_t scr = S.scr;
@@ -1849,6 +2046,7 @@ static void ss_render(void) {
   ss_screen();
   S.bn = S.bi;
   S.newdata = false;
+  S.fresh = 0;
   if (S.scr != scr) { S.dirty = true; ss_render(); }  // a draw pass moved to another screen
 }
 
@@ -1870,11 +2068,17 @@ static void ss_input(void) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) {    // long press: Back (Home has none)
         ss_hit(-2, -2);
       }
+      else if (!S.jog && !S.ln) {                        // nothing lit yet: the first press shows where the jog is
+        S.jog = 1; S.live = false;
+        uint8_t f = S.focus; S.pass = P_DRAW; ss_screen(); S.focus = f;
+      }
       else ss_hit(-1, -1);
     }
     int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
-    if (d && S.bn) {
-      S.focus = (uint8_t)((S.focus + S.bn + d) % S.bn);
+    int n = S.ln ? S.ln : S.bn;                          // in a list the jog moves along its rows
+    if (d && n) {
+      if (S.jog || S.ln) S.focus = (uint8_t)((S.focus + n + d) % n);   // the first turn only shows where the jog is
+      S.jog = 1;
       S.live = false;
       uint8_t f = S.focus;                               // redraw the buttons only
       S.pass = P_DRAW; ss_screen(); S.focus = f;
@@ -1884,6 +2088,7 @@ static void ss_input(void) {
     if (touch_check() == EVT_TOUCH_PRESSED) {
       int x, y;
       touch_position(&x, &y);
+      if (ss_port) { int px = y; y = LCD_WIDTH - 1 - x; x = px; }   // portrait: the screen is a quarter turn round
       ss_hit(x, y);
       touch_wait_release();
     }

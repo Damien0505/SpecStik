@@ -14,11 +14,13 @@ pixel_t spi_buffer[SPI_BUFFER_SIZE];
 pixel_t foreground_color, background_color;
 static pixel_t fb[LCD_WIDTH * LCD_HEIGHT];
 static int overflow;                       // drawing outside the screen
+static int fbw = LCD_WIDTH, fbh = LCD_HEIGHT;   // swapped in portrait
 
 static void put(int x, int y, pixel_t c) {
-  if (x < 0 || y < 0 || x >= LCD_WIDTH || y >= LCD_HEIGHT) { overflow++; return; }
-  fb[y * LCD_WIDTH + x] = c;
+  if (x < 0 || y < 0 || x >= fbw || y >= fbh) { overflow++; return; }
+  fb[y * fbw + x] = c;
 }
+void ili9341_portrait(bool on) { fbw = on ? LCD_HEIGHT : LCD_WIDTH; fbh = on ? LCD_WIDTH : LCD_HEIGHT; }
 void ili9341_bulk(int x, int y, int w, int h) { for (int i = 0; i < w * h; i++) put(x + i % w, y + i / w, spi_buffer[i]); }
 void ili9341_fill(int x, int y, int w, int h) { for (int i = 0; i < w * h; i++) put(x + i % w, y + i / w, background_color); }
 void ili9341_set_background(uint16_t idx) { (void)idx; background_color = 0; }
@@ -109,7 +111,7 @@ static void save(const char *dir, const char *name) {
   snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
   FILE *f = fopen(path, "wb");
   if (!f) { perror(path); exit(1); }
-  fprintf(f, "P6\n%d %d\n255\n", LCD_WIDTH, LCD_HEIGHT);
+  fprintf(f, "P6\n%d %d\n255\n", fbw, fbh);
   for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++) {
     uint16_t v = fb[i]; v = (uint16_t)((v >> 8) | (v << 8));   // LCD byte order -> RGB565
     uint8_t rgb[3] = {(uint8_t)((v >> 11) << 3), (uint8_t)(((v >> 5) & 63) << 2), (uint8_t)((v & 31) << 3)};
@@ -131,9 +133,11 @@ int main(int argc, char **argv) {
   const char *dir = argc > 1 ? argv[1] : ".";
   ss_start();
   show(dir, "01-home");
-  TH = ss_themes[1]; show(dir, "01b-home-dark");
-  TH = ss_themes[2]; show(dir, "01c-home-blue");
-  TH = ss_themes[0];
+  ss_set_theme(1); show(dir, "01b-home-dt");
+  ss_set_theme(2); show(dir, "01c-home-night");
+  ss_set_theme(4); show(dir, "01d-home-phosphor");
+  ss_set_theme(3); show(dir, "01e-home-cb-safe");
+  ss_set_theme(0);
 #ifdef TINYSA4
   SS_CFG[0] = 12; SS_CFG[1] = 50; SS_CFG[2] = 1;
   ss_go(SC_TX_REPEAT); show(dir, "02a-tx-repeat");
@@ -184,8 +188,8 @@ int main(int argc, char **argv) {
   ss_go(SC_HUNT_RANGE); show(dir, "12a-noise-ranges");
   S.hscr = SC_TX_LIVE; ss_go(SC_HELP); show(dir, "25-help");
   ss_go(SC_SETTINGS); show(dir, "13-settings");
-  SS_CFG[3] |= 6; TH = ss_themes[3]; show(dir, "13c-settings-cb-safe");
-  S.fund = 36.9f; ss_go(SC_TX_LIVE); show(dir, "13d-cb-safe-verdict"); SS_CFG[3] &= ~6; TH = ss_themes[0];
+  ss_set_theme(1); show(dir, "13c-settings-dt");
+  S.fund = 36.9f; ss_go(SC_TX_LIVE); show(dir, "13d-dt-verdict"); ss_set_theme(0);
   ss_go(SC_HEALTH); show(dir, "13b-calibrate");
   ss_open_band_list(BF_SCAN, SC_HOME); show(dir, "08a-band-groups");
   S.grp = 1; ss_go(SC_BANDS); show(dir, "08b-bands-vhf");

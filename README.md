@@ -127,6 +127,8 @@ All screenshots are in [docs/screenshots](docs/screenshots).
 
 Your settings, calibration and presets stay as they are when you install SpecStik.
 
+**On Windows, the easy way:** download `SpecStik-Windows-Kit.zip` from the [releases page](https://github.com/HamRadioDude/SpecStik/releases) with the `.bin` for your model, choose Extract All, put the `.bin` in the folder and double-click `install.bat`. It works for every model, saves a full backup of the tinySA first and only installs if the backup saved. `restore.bat` puts a backup back. The kit includes dfu-util 0.11 (GPL v2) and libusb (LGPL 2.1), with their source on the same release. The scripts are in [tools/windows-kit](tools/windows-kit). The [user manual](docs/SpecStik-User-Manual.pdf) has the steps with what to do if it stops.
+
 **tinySA Ultra, from the SD card:**
 
 1. Copy `SpecStik-Ultra-<version>.bin` to the root folder of the SD card. You can do this on the tinySA itself with STORAGE > USB DISK; eject the drive when the copy is done.

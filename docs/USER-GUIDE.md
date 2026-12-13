@@ -46,6 +46,23 @@ The steps below are for the Ultra. The Basic has no SD card: use the USB (DFU) s
 
 Your settings and calibration stay as they are.
 
+**On Windows: the install kit (easiest, any model)**
+
+The kit saves a full copy of your tinySA first, and installs only if that copy saved.
+
+1. From the [releases page](https://github.com/HamRadioDude/SpecStik/releases), download `SpecStik-Windows-Kit.zip` and the `.bin` for your model (`SpecStik-Basic-` for the original tinySA, `SpecStik-Ultra-` for the Ultra or Ultra+).
+2. Right-click the zip and choose Extract All. Put the `.bin` in the folder this makes, next to `install.bat`.
+3. Double-click `install.bat`. Type 1 for the original tinySA or 2 for the Ultra.
+4. Put the tinySA in update mode when it asks: switch it off, hold the jog switch in while you switch it on. The screen goes black or white. Plug it in and press any key.
+5. The kit checks the model, saves a copy in the `backups` folder (named with the date and time), then installs. Wait for "Done".
+6. Unplug, switch the tinySA off and on, then run Self Test from Settings > Calibrate.
+
+If it stops, the window says why and what to do; nothing was written to the tinySA. If Windows cannot see the tinySA, install the WinUSB driver once with [Zadig](https://zadig.akeo.ie/): Options > List All Devices, pick STM32 BOOTLOADER, WinUSB, Install Driver.
+
+To go back, double-click `restore.bat` and pick a copy. It puts the tinySA back exactly as it was, settings and calibration included.
+
+The kit includes `dfu-util.exe` and `libusb-1.0.dll` from dfu-util 0.11, unchanged, with their licences (GPL v2 and LGPL 2.1). Their source is on the same release page.
+
 **From the SD card**
 
 1. Download `SpecStik-Ultra-<version>.bin` from the [releases page](https://github.com/HamRadioDude/SpecStik/releases).
@@ -62,7 +79,7 @@ Your settings and calibration stay as they are.
 
 ## Go back to the stock firmware
 
-Flash a stock tinySA `.bin` exactly the same way you installed SpecStik. Stock files are linked from [tinysa.org](https://tinysa.org).
+On Windows with the install kit, run `restore.bat` and pick a copy from the `backups` folder. Otherwise, flash a stock tinySA `.bin` exactly the same way you installed SpecStik. Stock files are linked from [tinysa.org](https://tinysa.org).
 
 **If the screen stays blank or the tinySA does not start:** hold the jog switch while switching it on. That starts DFU mode, which is built into the chip and cannot be erased by any firmware. Then flash a stock `.bin` over USB. Please also [report it](https://github.com/HamRadioDude/SpecStik/issues).
 

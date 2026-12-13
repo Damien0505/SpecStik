@@ -20,7 +20,7 @@ static void put(int x, int y, pixel_t c) {
   if (x < 0 || y < 0 || x >= fbw || y >= fbh) { overflow++; return; }
   fb[y * fbw + x] = c;
 }
-void ili9341_portrait(bool on) { fbw = on ? LCD_HEIGHT : LCD_WIDTH; fbh = on ? LCD_WIDTH : LCD_HEIGHT; }
+void ili9341_portrait(uint8_t on) { fbw = on ? LCD_HEIGHT : LCD_WIDTH; fbh = on ? LCD_WIDTH : LCD_HEIGHT; }
 void ili9341_bulk(int x, int y, int w, int h) { for (int i = 0; i < w * h; i++) put(x + i % w, y + i / w, spi_buffer[i]); }
 void ili9341_fill(int x, int y, int w, int h) { for (int i = 0; i < w * h; i++) put(x + i % w, y + i / w, background_color); }
 void ili9341_set_background(uint16_t idx) { (void)idx; background_color = 0; }
@@ -188,6 +188,11 @@ int main(int argc, char **argv) {
   ss_go(SC_HUNT_RANGE); show(dir, "12a-noise-ranges");
   S.hscr = SC_TX_LIVE; ss_go(SC_HELP); show(dir, "25-help");
   ss_go(SC_SETTINGS); show(dir, "13-settings");
+  SS_CFG[3] |= 0x40; ss_go(SC_HOME); show(dir, "13e-home-landscape");
+  ss_go(SC_SETTINGS); show(dir, "13f-settings-landscape");
+  ss_go(SC_GROUPS); show(dir, "13g-groups-landscape");
+  S.bfor = BF_SCAN; ss_go(SC_HUNT); show(dir, "13h-hunt-landscape");
+  SS_CFG[3] &= ~0x60;
   ss_set_theme(1); show(dir, "13c-settings-dt");
   S.fund = 36.9f; ss_go(SC_TX_LIVE); show(dir, "13d-dt-verdict"); ss_set_theme(0);
   ss_go(SC_HEALTH); show(dir, "13b-calibrate");

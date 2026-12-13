@@ -803,11 +803,12 @@ void ili9341_set_background(uint16_t bg_idx)
   background_color = GET_PALTETTE_COLOR(bg_idx);
 }
 
-// SpecStik: portrait, the tinySA turned a quarter turn counter-clockwise (or the other
-// way when the display is flipped), and back to landscape
-void ili9341_portrait(bool on) {
-  uint8_t memAcc = on ? (config.flip ? DISPLAY_ROTATION_270 : DISPLAY_ROTATION_90)
-                      : (config.flip ? DISPLAY_ROTATION_180 : DISPLAY_ROTATION_0);
+// SpecStik: 1 portrait (the tinySA turned a quarter turn clockwise, jacks up),
+// 2 portrait the other way up, 0 back to landscape; all turned round when the display is flipped
+void ili9341_portrait(uint8_t o) {
+  uint8_t memAcc = o == 1 ? (config.flip ? DISPLAY_ROTATION_90 : DISPLAY_ROTATION_270)
+                 : o == 2 ? (config.flip ? DISPLAY_ROTATION_270 : DISPLAY_ROTATION_90)
+                          : (config.flip ? DISPLAY_ROTATION_180 : DISPLAY_ROTATION_0);
   send_command(ILI9341_MEMORY_ACCESS_CONTROL, 1, &memAcc);
 }
 

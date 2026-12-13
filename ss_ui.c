@@ -35,7 +35,7 @@
 #define SS_NAME "SpecStik"
 #endif
 #ifndef SS_VERSION
-#define SS_VERSION "0.8.0-test"
+#define SS_VERSION "0.8.1-test"
 #endif
 
 //------------------------------------------------------------------------------
@@ -44,7 +44,7 @@
 // Most screens are drawn in portrait (the tinySA turned a quarter turn counter-clockwise),
 // like DipStick; Check my radio stays landscape. SW and SH follow the way the screen is turned.
 static int16_t ss_sw = LCD_WIDTH, ss_sh = LCD_HEIGHT;
-static uint8_t ss_port;                                 // drawn in portrait now
+static uint8_t ss_port;                                 // how the screen is turned now: 0 landscape, 1 portrait, 2 portrait flipped
 #define SW       ss_sw
 #define SH       ss_sh
 #ifdef TINYSA4
@@ -227,6 +227,7 @@ static const struct { const char *name; uint8_t atten; } ss_powers[] = {
 #define SS_CFG ((uint8_t *)&config.dummy)
 #define SSF_SOUND 0x01
 #define SSF_CEPT  0x08                                  // harmonic limits: CEPT instead of FCC
+#define SS_SCREEN ((SS_CFG[3] >> 5) & 3)                 // Settings > Screen: 0 portrait (jacks up), 1 portrait flipped, 2 landscape
 // Harmonics measured by Check my radio: 2nd..5th on the Ultra, 2nd and 3rd on the Basic
 #ifdef TINYSA4
 #define SS_HARM 4
@@ -752,9 +753,9 @@ static void ss_open_band_list(uint8_t purpose, uint8_t back) { S.bfor = purpose;
 
 #ifndef SS_ONLY
 // Leave to the stock tinySA screens
-static void ss_orient(bool port);
+static void ss_orient(uint8_t o);
 static void ss_expert(void) {
-  ss_orient(false);
+  ss_orient(0);
   S.active = false;
 #ifdef TINYSA4
   pwm_stop();
@@ -1494,9 +1495,9 @@ static void ss_busy_head(bool cal) {
   ss_text(SW / 2, S_PAD, 1, T_BIG, C_WHITE, C_BLACK, cal ? "Level Cal is running" : "Self Test is running");
   ss_text(SW / 2, S_PAD + LINE_H(T_BIG), 1, T_SMALL, C_WHITE, C_BLACK, "Leave the cable connected and wait.");
 }
-static void ss_orient(bool port);
+static void ss_orient(uint8_t o);
 static void ss_handoff(uint8_t mode) {
-  ss_orient(false);                                      // the stock routines draw in landscape
+  ss_orient(0);                                      // the stock routines draw in landscape
   S.ret_pending = 1;
   S.scr = SC_BUSY; S.dirty = false; S.live = true; S.bn = 0;
   ss_tdone = ss_tfail = 0; ss_tcause = NULL;
@@ -1523,7 +1524,7 @@ void ss_test_screen(void) {
 }
 #else
 static void ss_handoff(uint8_t mode) {                   // run a stock routine, come back after
-  ss_orient(false);
+  ss_orient(0);
   S.active = false; S.ret_pending = 1;
   reset_settings(M_LOW);
   set_external_gain(0);
@@ -1540,14 +1541,14 @@ static void ss_handoff(uint8_t mode) {                   // run a stock routine,
 // Rows: 0 Theme, 1 Brightness, 2 Sound, 3 Ultra mode, 4 Limits, 5 Calibrate (on the main menu
 // now), 6 Update, 7 Factory reset, 8 About
 #ifdef TINYSA4
-static const uint8_t ss_set_items[] = {0, 1, 2, 3, 4, 6, 7, 8};
+static const uint8_t ss_set_items[] = {0, 9, 1, 2, 3, 4, 6, 7, 8};
 #else
-static const uint8_t ss_set_items[] = {0, 4, 6, 7, 8};  // the Basic has no brightness control, tone or Ultra mode
+static const uint8_t ss_set_items[] = {0, 9, 4, 6, 7, 8};  // the Basic has no brightness control, tone or Ultra mode
 #endif
 #define SS_SET_N ((int)sizeof ss_set_items)
 static int ss_set_item(int i) { return ss_set_items[i]; }
 static const char *ss_set_row(int i) {
-  static const char *const name[] = {"Theme", "Brightness", "Sound", "Ultra mode", "Limits", "Calibrate", "Firmware", "Factory reset", "About"};
+  static const char *const name[] = {"Theme", "Brightness", "Sound", "Ultra mode", "Limits", "Calibrate", "Firmware", "Factory reset", "About", "Screen"};
   static char b[40];
   const char *v = "";
 #ifdef TINYSA4
@@ -1564,6 +1565,7 @@ static const char *ss_set_row(int i) {
   case 5: v = config.input_is_calibrated ? "OK" : "Not done"; break;
   case 6: v = SS_VERSION; break;
   case 8: v = "credits"; break;
+  case 9: v = SS_SCREEN == 0 ? "Portrait" : SS_SCREEN == 1 ? "Flipped" : "Landscape"; break;
   }
   plot_printf(b, sizeof b, "%s\t%s", name[i], v);
   return b;
@@ -1592,6 +1594,9 @@ static void scr_settings(void) {
   case 6: ss_go(SC_DFU); return;
   case 7: S.reset_arm = 0; ss_go(SC_HC_RESET); return;
   case 8: ss_go(SC_ABOUT); return;
+  case 9:                                                // portrait, flipped, landscape; the list redraws turned, on this row
+    SS_CFG[3] = (uint8_t)((SS_CFG[3] & ~0x60) | (((SS_SCREEN + 1) % 3) << 5));
+    ss_go(SC_SETTINGS); S.focus = 1; S.fresh = 0; return;
   }
 }
 
@@ -1634,8 +1639,8 @@ static void scr_health(void) {
   case 0: ss_go(SC_HC_CAL); break;
   case 1: ss_sa((freq_t)HIGH_MIN_FREQ_MHZ * 1000000, (freq_t)HIGH_MAX_FREQ_MHZ * 1000000, false); ss_go(SC_CALH); break;
   case 2: ss_go(SC_HC_TEST); break;
-  case 3: ss_orient(false); touch_cal_exec(); ss_go(SC_HEALTH); break;
-  case 4: ss_orient(false); touch_draw_test(); ss_go(SC_HEALTH); break;
+  case 3: ss_orient(0); touch_cal_exec(); ss_go(SC_HEALTH); break;
+  case 4: ss_orient(0); touch_draw_test(); ss_go(SC_HEALTH); break;
   case 5: set_refer_output(2); ss_go(SC_FREQCAL); break;         // 10 MHz on the calibration output
   }
 #else
@@ -1646,7 +1651,7 @@ static void scr_health(void) {
   switch (i) {
   case 0: ss_go(SC_HC_CAL); break;
   case 1: ss_go(SC_HC_TEST); break;
-  case 2: ss_orient(false); touch_cal_exec(); ss_go(SC_HEALTH); break;
+  case 2: ss_orient(0); touch_cal_exec(); ss_go(SC_HEALTH); break;
   }
 #endif
 }
@@ -1926,7 +1931,7 @@ static void scr_dfu(void) {
           );
   if (ss_back()) { ss_go(SC_SETTINGS); return; }
   ss_key(1, NULL); ss_key(2, NULL);
-  if (ss_key(3, "Enter DFU")) { ss_orient(false); enter_dfu(); }
+  if (ss_key(3, "Enter DFU")) { ss_orient(0); enter_dfu(); }
 }
 
 //------------------------------------------------------------------------------
@@ -1978,21 +1983,22 @@ static void scr_about(void) {
 static bool ss_tx_scr(uint8_t s) {
   return s == SC_TX_POWER || s == SC_TX_ATTEN || s == SC_TX_READY || s == SC_TX_LIVE || s == SC_TX_REPEAT;
 }
-static bool ss_wants_port(void) {
+static uint8_t ss_wants_port(void) {
   uint8_t s = S.scr == SC_HELP ? S.hscr : S.scr;
-  if (ss_tx_scr(s)) return false;
-  if (S.bfor == BF_TX && (s == SC_GROUPS || s == SC_BANDS || (s == SC_KEYPAD && S.kt == KT_FREQ))) return false;
+  if (ss_tx_scr(s)) return 0;
+  if (S.bfor == BF_TX && (s == SC_GROUPS || s == SC_BANDS || (s == SC_KEYPAD && S.kt == KT_FREQ))) return 0;
 #ifdef TINYSA4
-  if (s == SC_ULTRA && S.after_ultra == BF_TX) return false;
+  if (s == SC_ULTRA && S.after_ultra == BF_TX) return 0;
 #endif
-  return s != SC_BUSY;
+  if (s == SC_BUSY || SS_SCREEN >= 2) return 0;
+  return SS_SCREEN ? 2 : 1;
 }
-static void ss_orient(bool port) {
-  if (port == ss_port) return;
-  ss_port = port;
-  ili9341_portrait(port);
-  ss_sw = port ? LCD_HEIGHT : LCD_WIDTH;
-  ss_sh = port ? LCD_WIDTH : LCD_HEIGHT;
+static void ss_orient(uint8_t o) {
+  if (o == ss_port) return;
+  ss_port = o;
+  ili9341_portrait(o);
+  ss_sw = o ? LCD_HEIGHT : LCD_WIDTH;
+  ss_sh = o ? LCD_WIDTH : LCD_HEIGHT;
 }
 
 static void ss_screen(void) {
@@ -2088,7 +2094,8 @@ static void ss_input(void) {
     if (touch_check() == EVT_TOUCH_PRESSED) {
       int x, y;
       touch_position(&x, &y);
-      if (ss_port) { int px = y; y = LCD_WIDTH - 1 - x; x = px; }   // portrait: the screen is a quarter turn round
+      if (ss_port == 1) { int px = LCD_HEIGHT - 1 - y; y = x; x = px; }   // portrait: a quarter turn clockwise
+      if (ss_port == 2) { int px = y; y = LCD_WIDTH - 1 - x; x = px; }    // flipped: a quarter turn the other way
       ss_hit(x, y);
       touch_wait_release();
     }

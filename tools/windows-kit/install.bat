@@ -296,16 +296,19 @@ goto fail
 
 rem ---------------------------------------------------------------------------
 :timestamp
-rem Date and time for the backup name, like 2026-12-13_06-15-30
-set "STAMP="
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HH-mm-ss" 2^>nul`) do set "STAMP=%%T"
-if defined STAMP goto :eof
-set "STAMP=%date%_%time%"
+rem Date and time for the backup name, from Windows' own date and time, for
+rem example 12-13-2026_06-15-30-25. The order depends on the PC's region, so
+rem every character that can't go in a file name is changed to a dash.
+set "SD=%date%"
+set "ST=%time%"
+set "ST=!ST: =0!"
+set "STAMP=!SD!_!ST!"
 set "STAMP=!STAMP:/=-!"
+set "STAMP=!STAMP:\=-!"
 set "STAMP=!STAMP::=-!"
 set "STAMP=!STAMP:.=-!"
 set "STAMP=!STAMP:,=-!"
-set "STAMP=!STAMP: =0!"
+set "STAMP=!STAMP: =-!"
 goto :eof
 
 :fail

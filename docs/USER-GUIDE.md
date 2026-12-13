@@ -83,7 +83,7 @@ Shows your transmitter's power in watts and how clean its signal is.
 
 1. **Radio power.** Pick the size of your radio, or the next size up.
 2. **Attenuators.** The screen says how much attenuation you need in total (about 50 dB for 5 W, 65 dB for 100 W). Put a 30 dB attenuator on the tinySA and power attenuators rated for the radio's full power in front of it. Enter the total you fitted.
-3. **Band,** then **Start**, then key the radio on FM or CW so the carrier is steady. For a frequency outside the ham bands (GMRS, commercial, marine), tap **Custom** at the end of the band list and type it in MHz.
+3. **Band,** in two taps: a group (**HF**, **VHF / UHF**, or **Other radios** for CB, Airband, MURS, Marine, PMR446, GMRS and UHF CB), then the band. For any other frequency, tap **Custom** and type it in MHz. Then **Start**, and key the radio on FM or CW so the carrier is steady.
 
 What you see:
 
@@ -94,7 +94,7 @@ What you see:
 - **"needs Ultra"** next to a harmonic (Ultra): it is above the normal range. Turn on **Ultra mode** in Settings to measure it; readings up there are less exact. **"out of range"** means it is above what the tinySA can measure at all.
 - **A red screen** saying STOP TRANSMITTING means too much power is reaching the tinySA. Unkey at once and add attenuation.
 
-The limits are the US FCC 97.307 rules for amateur radio. Above 225 MHz the US has no fixed number, so only the values are shown. On a **Custom** frequency no limit is applied at all, since other services have other rules: you get the power and the harmonics in dBc, and judge them yourself. Check your own country's rules.
+The limits are the US FCC 97.307 rules for amateur radio. Above 225 MHz the US has no fixed number, so only the values are shown. In **Settings > Limits** you can switch to the European CEPT ERC/REC 74-01 limits: 43 + 10 log P dBc, at most 50 dB below 30 MHz and 70 dB above, with a verdict above 225 MHz too. On **Other radios** and **Custom** no limit is applied at all, since other services have other rules: you get the power and the harmonics in dBc, and judge them yourself. Check your own country's rules.
 
 A red result is not always the radio's fault. Too much signal makes harmonics inside the tinySA itself, and an attenuator that is not the value printed on it throws the reading off.
 
@@ -102,7 +102,7 @@ The next time you open Check my radio it offers "Same setup as last time?", so a
 
 ### Is it real?
 
-A spectrum analyzer can show signals that are not really there. Pick a band (or **Custom** and a frequency), tap the signal, and tap **Is it real?** The tinySA runs three quick tests and answers:
+A spectrum analyzer can show signals that are not really there. Pick a band (or **Custom**, then the start and stop of the part of the spectrum where the signal is), tap the signal, and tap **Is it real?** The tinySA runs three quick tests and answers:
 
 - **REAL SIGNAL:** it comes in through the antenna jack.
 - **OVERLOAD:** a strong signal is creating it inside the tinySA. Add an attenuator or a filter.
@@ -146,6 +146,7 @@ Everything about the tinySA itself, as a list. Each row shows its current value 
 - **Theme:** each tap moves to the next one: Day, Dark, Blue, CB safe.
 - **Brightness (Ultra):** each tap is 20% brighter, and after 100% it starts again at 20%.
 - **Sound (Ultra):** the tone used by Find noise, on or off.
+- **Limits:** the harmonic limits used by Check my radio: FCC (US, the default) or CEPT (Europe).
 - **Ultra mode (Ultra):** measuring above the normal range (800 MHz on the Ultra, 900 MHz on the Ultra+). Turning it on shows what that means first; readings up there are less exact and ghost signals can show up. Check my radio needs it for harmonics above the normal range.
 - **Calibrate:** shows OK or Not done, and opens the calibration screens below.
 - **Update firmware:** shows the installed version, and opens update mode (DFU) for loading firmware over USB. On the Ultra you can also update from the SD card through Expert.

@@ -27,7 +27,7 @@ SpecStik is built on the [tinySA firmware](https://github.com/erikkaashoek/tinyS
 
 | Screen | What it does |
 |---|---|
-| **Check my radio** (TX Check) | Shows your transmitter's power in watts and its harmonics in dBc (2nd to 5th on the Ultra, 2nd and 3rd on the Basic), with PASS / CHECK / FAIL against the US FCC 97.307 limits. It tells you how much attenuation to use, and the whole screen turns red if the signal is strong enough to harm the tinySA. **Custom** in the band list takes any frequency, such as GMRS or commercial; then no pass / fail limit is applied. |
+| **Check my radio** (TX Check) | Shows your transmitter's power in watts and its harmonics in dBc (2nd to 5th on the Ultra, 2nd and 3rd on the Basic), with PASS / CHECK / FAIL against the US FCC 97.307 limits. It tells you how much attenuation to use, and the whole screen turns red if the signal is strong enough to harm the tinySA. Bands come in groups (HF, VHF / UHF, Other radios such as GMRS, MURS, Marine and CB); **Custom** takes any frequency. Pass / fail uses FCC or, in Settings, CEPT limits, and only on amateur bands. |
 | **Is it real?** | Tap a signal and the tinySA runs three quick tests. The answer is REAL SIGNAL, OVERLOAD (made inside the tinySA by a strong signal), INSIDE THE tinySA, or IMAGE / SPUR. |
 | **Scan a band** | Pick a ham band (160m to 33cm; the Ultra also has 23cm and 13cm), see the spectrum, and tap to put a marker on a signal. |
 | **Test a receiver** | A test signal for receivers, set in S-units: S9 is -73 dBm below 30 MHz and -93 dBm above. Set the frequency, choose AM or FM, and turn it on or off. **Custom** in the band list takes any frequency. |

@@ -35,7 +35,7 @@
 #define SS_NAME "SpecStik"
 #endif
 #ifndef SS_VERSION
-#define SS_VERSION "0.7.0-pre"
+#define SS_VERSION "0.7.1-test"
 #endif
 
 //------------------------------------------------------------------------------
@@ -94,7 +94,7 @@ enum {
   SC_HOME, SC_TX_POWER, SC_TX_ATTEN, SC_TX_BAND, SC_TX_READY, SC_TX_LIVE,
   SC_BANDS, SC_SCAN, SC_REAL, SC_GEN, SC_HUNT_RANGE, SC_HUNT,
   SC_HEALTH, SC_HC_CAL, SC_HC_TEST, SC_HC_RESET, SC_ULTRA, SC_ABOUT, SC_TX_REPEAT,
-  SC_SETTINGS, SC_MANUAL, SC_MAN_SETUP, SC_KEYPAD, SC_DFU, SC_HELP,
+  SC_SETTINGS, SC_MANUAL, SC_MAN_SETUP, SC_KEYPAD, SC_DFU, SC_HELP, SC_GROUPS,
   SC_CALH, SC_FREQCAL, SC_BUSY                           // SpecStik-only firmware (Basic)
 };
 // What a band list was opened for
@@ -113,7 +113,8 @@ static struct {
   uint8_t gmod, glevel, gstep, gon;         // Generator
   uint8_t hrange, sound, step, verdict;     // RFI Hunt, Is It Real?
   uint8_t reset_arm, small, tile, lastv, hscr;   // hscr: the screen Help was opened from
-  uint8_t manfor;                           // Manual setup opened for: 0 the Manual graph, 1 Find noise
+  uint8_t manfor;                           // Manual setup opened for: 0 the Manual graph, 1 Find noise, 2 Is it real?
+  uint8_t grp;                              // band group shown in the band list
   uint8_t minput, matt, mrbw, kt, kn;       // Manual screen and keypad
   int16_t kidx;
   char kb[12];
@@ -129,17 +130,42 @@ bool ss_active(void) { return S.active; }
 // Bands
 //------------------------------------------------------------------------------
 typedef struct { const char *name; uint32_t lo, hi; } ss_band_t;   // kHz
+// In three groups, picked in two taps like DipStick's band list. Each group in rising
+// frequency. The amateur bands come first: only they get a pass / fail verdict.
 static const ss_band_t ss_bands[] = {
+  // HF
   {"160m",   1800,    2000}, {"80m",    3500,    4000}, {"60m",    5330,    5410},
   {"40m",    7000,    7300}, {"30m",   10100,   10150}, {"20m",   14000,   14350},
   {"17m",   18068,   18168}, {"15m",   21000,   21450}, {"12m",   24890,   24990},
-  {"10m",   28000,   29700}, {"6m",    50000,   54000}, {"2m",   144000,  148000},
-  {"1.25m",222000,  225000}, {"70cm", 420000,  450000}, {"33cm", 902000,  928000},
+  {"10m",   28000,   29700},
+  // VHF / UHF
+  {"6m",    50000,   54000}, {"2m",   144000,  148000}, {"1.25m",222000,  225000},
+  {"70cm", 420000,  450000}, {"33cm", 902000,  928000},
 #ifdef TINYSA4
   {"23cm",1240000, 1300000}, {"13cm",2300000, 2450000},
 #endif
+  // Other radios: viewing windows, not legal edges; no verdict
+  {"CB 27",   26965,   27405}, {"Airband",118000,  137000}, {"MURS",  151820,  154600},
+  {"Marine", 156000,  162025}, {"PMR446", 446000,  446200}, {"GMRS",   462550,  467725},
+  {"UHF CB", 476425,  477413},
 };
 #define SS_BANDS ((int)(sizeof ss_bands / sizeof ss_bands[0]))
+#define SS_HF    10
+#ifdef TINYSA4
+#define SS_HAM   17                                      // amateur bands: 0 .. SS_HAM-1
+#else
+#define SS_HAM   15
+#endif
+static const struct { const char *label; uint8_t first, count; } ss_groups[] = {
+  {"HF\n160m - 10m", 0, SS_HF},
+#ifdef TINYSA4
+  {"VHF / UHF\n6m - 13cm", SS_HF, SS_HAM - SS_HF},
+#else
+  {"VHF / UHF\n6m - 33cm", SS_HF, SS_HAM - SS_HF},
+#endif
+  {"Other radios\nCB, Air, GMRS", SS_HAM, SS_BANDS - SS_HAM},
+};
+#define SS_GROUPS 3
 // "Custom" at the end of a band list: one frequency typed on the keypad, +-500 kHz
 static char ss_cname[16];
 static ss_band_t ss_custom = {ss_cname, 0, 0};
@@ -167,6 +193,7 @@ static const struct { const char *name; uint8_t atten; } ss_powers[] = {
 // Saved in the config's unused word (no layout change): band+1, atten, power+1, flags
 #define SS_CFG ((uint8_t *)&config.dummy)
 #define SSF_SOUND 0x01
+#define SSF_CEPT  0x08                                  // harmonic limits: CEPT instead of FCC
 // Harmonics measured by Check my radio: 2nd..5th on the Ultra, 2nd and 3rd on the Basic
 #ifdef TINYSA4
 #define SS_HARM 4
@@ -572,12 +599,12 @@ static float ss_plot_top(float peak) {
 //------------------------------------------------------------------------------
 // Shared screen parts
 //------------------------------------------------------------------------------
-static int ss_band_count(void);
-static const char *ss_band_label(int i) { return i < ss_band_count() - 1 ? ss_bands[i].name : "Custom"; }
+static const char *ss_band_label(int i) { return ss_bands[ss_groups[S.grp].first + i].name; }
+static const char *ss_group_label(int i) { return i < SS_GROUPS ? ss_groups[i].label : "Custom\nyour frequency"; }
 static const char *ss_power_label(int i) { return ss_powers[i].name; }
 static const char *ss_range_label(int i) { return i < SS_RANGES ? ss_ranges[i].name : "Custom range"; }
 
-static void ss_open_band_list(uint8_t purpose, uint8_t back) { S.bfor = purpose; S.back = back; ss_go(SC_BANDS); }
+static void ss_open_band_list(uint8_t purpose, uint8_t back) { S.bfor = purpose; S.back = back; ss_go(SC_GROUPS); }
 
 #ifndef SS_ONLY
 // Leave to the stock tinySA screens
@@ -638,28 +665,42 @@ static void scr_home(void) {
 //------------------------------------------------------------------------------
 // BAND LIST (TX Check, Band Scan, Is It Real?, Generator)
 //------------------------------------------------------------------------------
-static int ss_band_count(void) {
+static int ss_band_count(void) {                         // bands in the open group
+  int f = ss_groups[S.grp].first, n = ss_groups[S.grp].count;
   if (S.bfor == BF_GEN) {                                // generator: low output only
-    int n = 0;
 #ifdef TINYSA4
-    while (n < SS_BANDS && KHZ(ss_bands[n].hi) <= MAX_LOW_OUTPUT_FREQ) n++;
+    freq_t top = MAX_LOW_OUTPUT_FREQ;
 #else
-    while (n < SS_BANDS && KHZ(ss_bands[n].hi) <= DEFAULT_MAX_FREQ) n++;
+    freq_t top = DEFAULT_MAX_FREQ;
 #endif
-    return n + 1;
+    int k = 0;
+    while (k < n && KHZ(ss_bands[f + k].hi) <= top) k++;
+    n = k;
   }
-  return SS_BANDS + 1;                                   // one more: Custom
+  return n;
 }
 static void ss_band_chosen(int b);
-static void scr_bands(void) {
-  static const char *const t[] = {"Check my radio: band", "Scan a band", "Is it real?: band", "Test a receiver: band"};
-  ss_title(t[S.bfor], NULL);
-  int n = ss_band_count();
-  int i = ss_grid(n, SW > 400 ? 6 : 4, S_TOP, S_KEYS_Y, ss_band_label, (int)SS_CFG[0] - 1);
+static const char *const ss_job_title[] = {"Check my radio: band", "Scan a band", "Is it real?: band", "Test a receiver: band"};
+static void ss_real_setup(void);
+// First tap: a group of bands, or a frequency of your own
+static void scr_groups(void) {
+  ss_title(ss_job_title[S.bfor], NULL);
+  int last = (int)SS_CFG[0] - 1, g = last < SS_HF ? 0 : last < SS_HAM ? 1 : 2;
+  int i = ss_grid(SS_GROUPS + 1, 2, S_TOP, S_KEYS_Y, ss_group_label, last >= 0 ? g : -1);
   if (ss_back()) { ss_go(S.back); return; }
-  if (i == n - 1) {                                      // Custom: a range (Scan a band) or one frequency
-    if (S.bfor == BF_SCAN) ss_man_start(); else ss_keypad(KT_FREQ);
-  } else if (i >= 0) ss_band_chosen(i);
+  if (i == SS_GROUPS) {                                  // Custom: a range (Scan a band, Is it real?) or one frequency
+    if (S.bfor == BF_SCAN) ss_man_start();
+    else if (S.bfor == BF_REAL) ss_real_setup();
+    else ss_keypad(KT_FREQ);
+  } else if (i >= 0) { S.grp = i; ss_go(SC_BANDS); }
+}
+// Second tap: the band
+static void scr_bands(void) {
+  ss_title(ss_job_title[S.bfor], ss_groups[S.grp].label[0] == 'H' ? "HF" : S.grp == 1 ? "VHF / UHF" : "Other radios");
+  int n = ss_band_count(), f = ss_groups[S.grp].first;
+  int i = ss_grid(n, 4, S_TOP, S_KEYS_Y, ss_band_label, (int)SS_CFG[0] - 1 - f);   // 4 across: room for every name
+  if (ss_back()) { ss_go(SC_GROUPS); return; }
+  if (i >= 0) ss_band_chosen(f + i);
 }
 
 static void ss_scan_start(void);
@@ -804,6 +845,8 @@ static float ss_min(float a, float b) { return a < b ? a : b; }
 static float ss_max(float a, float b) { return a > b ? a : b; }
 static float ss_harm_margin(freq_t f, float fund, float harm) {
   float dbc = fund - harm;
+  if (SS_CFG[3] & SSF_CEPT)                              // CEPT ERC/REC 74-01: 43 + 10 log P(W) dBc = fund(dBm) + 13,
+    return dbc - ss_min(fund + 13.0f, f < 30000000 ? 50.0f : 70.0f);   // at most 50 dB below 30 MHz, 70 dB above
   if (f < 30000000) return dbc - 43.0f;
   if (f <= 225000000) {
     if (ss_watts(fund) <= 25.0f)                         // 25 W or less: 40 dB and 25 uW, or 10 uW
@@ -814,7 +857,7 @@ static float ss_harm_margin(freq_t f, float fund, float harm) {
 }
 enum { HV_NONE, HV_PASS, HV_CHECK, HV_FAIL };
 static int ss_harm_verdict(freq_t f, float fund, float harm) {
-  if (S.band >= SS_BANDS) return HV_NONE;                // custom frequency: amateur limits may not apply
+  if (S.band >= SS_HAM) return HV_NONE;                  // not an amateur band, or custom: amateur limits may not apply
   float m = ss_harm_margin(f, fund, harm);
   return m > 900.0f ? HV_NONE : m >= 0.0f ? HV_PASS : m >= -3.0f ? HV_CHECK : HV_FAIL;
 }
@@ -965,6 +1008,8 @@ static void scr_tx_live(void) {
   else
     ss_textf(S_PAD, y, 0, T_SMALL, C_MUTED, C_BG, cw, ultra ? "Turn on Ultra mode in Settings to measure all harmonics." :
              S.band >= SS_BANDS ? "Custom frequency: no pass / fail limit applied." :
+             S.band >= SS_HAM ? "Not an amateur band: no pass / fail limit applied." :
+             (SS_CFG[3] & SSF_CEPT) ? "CEPT ERC/REC 74-01 limits. Check local rules." :
              S.ffund >= 225000000 ? "No fixed US limit above 225 MHz." : "US FCC 97.307 limits. Check local rules.");
   S.live = true;
 }
@@ -1324,14 +1369,16 @@ static void ss_handoff(uint8_t mode) {                   // run a stock routine,
 
 // SETTINGS: everything about the tinySA itself in one place, as a list of rows
 // with the current value on the right, the way DipStick's menus work
+// Rows: 0 Theme, 1 Brightness, 2 Sound, 3 Ultra mode, 4 Limits, 5 Calibrate, 6 Update, 7 Factory reset
 #ifdef TINYSA4
-#define SS_SET_N 7                                       // Theme, Brightness, Sound, Ultra mode, Calibrate, Update, Factory reset
+static const uint8_t ss_set_items[] = {0, 1, 2, 3, 4, 5, 6, 7};
 #else
-#define SS_SET_N 4                                       // the Basic has no brightness control, tone or Ultra mode
+static const uint8_t ss_set_items[] = {0, 4, 5, 6, 7};  // the Basic has no brightness control, tone or Ultra mode
 #endif
-static int ss_set_item(int i) { return (SS_SET_N == 4 && i) ? i + 3 : i; }
+#define SS_SET_N ((int)sizeof ss_set_items)
+static int ss_set_item(int i) { return ss_set_items[i]; }
 static const char *ss_set_row(int i) {
-  static const char *const name[] = {"Theme", "Brightness", "Sound", "Ultra mode", "Calibrate", "Update firmware", "Factory reset"};
+  static const char *const name[] = {"Theme", "Brightness", "Sound", "Ultra mode", "Limits", "Calibrate", "Firmware", "Factory reset"};
   static const char *const th[] = {"Day", "Dark", "Blue", "CB safe"};
   static char b[40];
   const char *v = "";
@@ -1345,15 +1392,16 @@ static const char *ss_set_row(int i) {
   case 2: v = (SS_CFG[3] & SSF_SOUND) ? "On" : "Off"; break;
   case 3: v = config.ultra ? "On" : "Off"; break;
 #endif
-  case 4: v = config.input_is_calibrated ? "OK" : "Not done"; break;
-  case 5: v = SS_VERSION; break;
+  case 4: v = (SS_CFG[3] & SSF_CEPT) ? "CEPT" : "FCC"; break;
+  case 5: v = config.input_is_calibrated ? "OK" : "Not done"; break;
+  case 6: v = SS_VERSION; break;
   }
   plot_printf(b, sizeof b, "%s\t%s", name[i], v);
   return b;
 }
 static void scr_settings(void) {
   ss_title("Settings", NULL);
-  int i = ss_grid(SS_SET_N, 1, S_TOP, S_KEYS_Y, ss_set_row, -1);
+  int i = ss_grid(SS_SET_N, SW > 400 ? 2 : 1, S_TOP, S_KEYS_Y, ss_set_row, -1);
   if (i >= 0) switch (ss_set_item(i)) {
   case 0: i = (SS_THEME + 1) & 3; SS_CFG[3] = (SS_CFG[3] & ~6) | (i << 1); TH = ss_themes[i]; break;
 #ifdef TINYSA4
@@ -1367,9 +1415,10 @@ static void scr_settings(void) {
     else { S.after_ultra = 0xFF; ss_go(SC_ULTRA); return; }
     break;
 #endif
-  case 4: ss_go(SC_HEALTH); return;
-  case 5: ss_go(SC_DFU); return;
-  case 6: S.reset_arm = 0; ss_go(SC_HC_RESET); return;
+  case 4: SS_CFG[3] ^= SSF_CEPT; break;
+  case 5: ss_go(SC_HEALTH); return;
+  case 6: ss_go(SC_DFU); return;
+  case 7: S.reset_arm = 0; ss_go(SC_HC_RESET); return;
   }
   if (ss_back()) { config_save(); ss_go(SC_HOME); }      // one save for whatever was changed
 }
@@ -1379,7 +1428,7 @@ static void scr_help(void) {
   const char *t;
   ss_title("Help", NULL);
   int h = S.hscr;
-  if (h == SC_BANDS)                                     // a band list: help for the job it was opened for
+  if (h == SC_BANDS || h == SC_GROUPS)                   // a band list: help for the job it was opened for
     h = S.bfor == BF_TX ? SC_TX_LIVE : S.bfor == BF_GEN ? SC_GEN : S.bfor == BF_REAL ? SC_REAL : SC_SCAN;
   switch (h) {
   case SC_TX_POWER: case SC_TX_ATTEN: case SC_TX_BAND: case SC_TX_READY: case SC_TX_LIVE: case SC_TX_REPEAT:
@@ -1481,6 +1530,11 @@ static void ss_man_apply(void) {
   sweep_mode = SWEEP_ENABLE;
   S.peak = -200.0f;
 }
+static void ss_real_setup(void) {                        // Is it real? on a start / stop range of your own
+  S.manfor = 2;
+  if (S.mf1 == 0) ss_man_range();
+  ss_go(SC_MAN_SETUP);
+}
 static void ss_man_start(void) {
   S.manfor = 0;
   if (S.mf1 == 0) ss_man_range();
@@ -1518,7 +1572,7 @@ static const char *ss_att_label(int i) { static const char *const t[] = {"Atten\
 static const char *ss_rbw_label(int i) { static const char *const t[] = {"RBW\nauto", "3k", "10k", "30k", "100k", "300k", "600k"}; return t[i]; }
 static void scr_man_setup(void) {
   char b[40];
-  ss_title(S.manfor ? "Find noise: your range" : "Manual: setup", NULL);
+  ss_title(S.manfor == 2 ? "Is it real?: your range" : S.manfor ? "Find noise: your range" : "Manual: setup", NULL);
   int y = S_TOP, rh = (S_KEYS_Y - S_TOP) / SS_MAN_ROWS, hw = (SW - S_PAD) / 2;
   memcpy(b, "Start\n", 6); ss_fmt_mhz(b + 6, sizeof b - 6, S.mf0);
   if (ss_btn(S_PAD, y, hw - S_PAD, rh - S_PAD, b, C_KEY, C_TEXT)) { ss_keypad(KT_START); return; }
@@ -1527,6 +1581,10 @@ static void scr_man_setup(void) {
   y += rh;
   S.small = 1;
   int i;
+  if (S.manfor == 2) {                                   // Is it real? sets its own jack, attenuation and RBW
+    ss_para(y + S_PAD, T_SMALL, C_MUTED, "Type the start and stop of the part of the spectrum where the signal is, then Done. Tap the signal on the graph, then Is it real?");
+    goto keys;
+  }
 #ifdef SS_ONLY
   i = ss_grid(2, 2, y, y + rh, ss_in_label, S.minput);
   if (i >= 0 && i != S.minput) { S.minput = i; ss_man_range(); }
@@ -1538,10 +1596,23 @@ static void scr_man_setup(void) {
   y += rh;
   i = ss_grid(7, 7, y, y + rh, ss_rbw_label, S.mrbw);
   if (i >= 0) S.mrbw = i;
+keys:
   S.small = 0;
-  bool done = ss_back();
+  if (ss_back()) {                                       // Back goes back; only Done starts (issue #7)
+    if (S.manfor == 1) ss_go(SC_HUNT_RANGE);
+    else if (S.manfor == 2) ss_go(SC_GROUPS);
+    else { ss_man_apply(); ss_go(SC_MANUAL); }           // Manual: back to its graph, with the changes
+    return;
+  }
   ss_key(1, NULL); ss_key(2, NULL);
-  if (ss_key(3, "Done") || done) {
+  if (ss_key(3, "Done")) {
+    if (S.manfor == 2) {                                 // Is it real? on this range
+      uint32_t a = (uint32_t)(S.mf0 / 1000), z = (uint32_t)(S.mf1 / 1000);
+      ss_custom.lo = a; ss_custom.hi = z;
+      plot_printf(ss_cname, sizeof ss_cname, "%d-%d MHz", (int)(a / 1000), (int)((z + 999) / 1000));
+      ss_band_chosen(SS_BANDS);
+      return;
+    }
     ss_man_apply();
     if (S.manfor) {                                      // Find noise on this range
       S.hrange = SS_RANGES;
@@ -1580,12 +1651,19 @@ static const char *ss_kp_label(int i) {
 }
 static void ss_keypad_done(bool ok) {
   freq_t lo = SS_MAN_LO, hi = SS_MAN_HI;
+  if (S.manfor == 2) {                                   // Is it real?: anything the tinySA can receive
+#ifdef TINYSA4
+    lo = 0; hi = (freq_t)ULTRA_MAX_FREQ;
+#else
+    lo = 0; hi = (freq_t)HIGH_MAX_FREQ_MHZ * 1000000;
+#endif
+  }
   switch (S.kt) {
   case KT_START:
     if (ok) { S.mf0 = ss_clamp(ss_parse_mhz(S.kb), lo, hi - 100000); if (S.mf1 <= S.mf0) S.mf1 = ss_clamp(S.mf0 + 1000000, lo, hi); }
     ss_go(SC_MAN_SETUP); break;
   case KT_FREQ: {                                        // Custom in a band list: one frequency, +-500 kHz
-    if (!ok) { ss_go(SC_BANDS); break; }
+    if (!ok) { ss_go(SC_GROUPS); break; }
 #ifdef TINYSA4
     freq_t top = S.bfor == BF_GEN ? MAX_LOW_OUTPUT_FREQ : (freq_t)ULTRA_MAX_FREQ;
 #else
@@ -1729,6 +1807,7 @@ static void ss_screen(void) {
   case SC_HOME:       scr_home(); break;
   case SC_TX_POWER:   scr_tx_power(); break;
   case SC_TX_ATTEN:   scr_tx_atten(); break;
+  case SC_GROUPS:     scr_groups(); break;
   case SC_BANDS:      scr_bands(); break;
   case SC_TX_READY:   scr_tx_ready(); break;
   case SC_TX_LIVE:    scr_tx_live(); break;

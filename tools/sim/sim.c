@@ -141,7 +141,7 @@ int main(int argc, char **argv) {
   S.focus = 0;
   ss_go(SC_TX_POWER); show(dir, "02-tx-power");
   S.power = 1; S.atten = 50; ss_go(SC_TX_ATTEN); show(dir, "03-tx-atten");
-  S.bfor = BF_TX; ss_go(SC_BANDS); show(dir, "04-bands");
+  S.bfor = BF_TX; S.grp = 1; ss_go(SC_BANDS); show(dir, "04-bands");
   S.band = 11; ss_go(SC_TX_READY); show(dir, "05-tx-ready");
 #ifndef TINYSA4
   S.band = 13; ss_go(SC_TX_READY); show(dir, "05b-tx-ready-high");
@@ -187,7 +187,11 @@ int main(int argc, char **argv) {
   SS_CFG[3] |= 6; TH = ss_themes[3]; show(dir, "13c-settings-cb-safe");
   S.fund = 36.9f; ss_go(SC_TX_LIVE); show(dir, "13d-cb-safe-verdict"); SS_CFG[3] &= ~6; TH = ss_themes[0];
   ss_go(SC_HEALTH); show(dir, "13b-calibrate");
-  ss_open_band_list(BF_SCAN, SC_HOME); show(dir, "08a-scan-bands");
+  ss_open_band_list(BF_SCAN, SC_HOME); show(dir, "08a-band-groups");
+  S.grp = 1; ss_go(SC_BANDS); show(dir, "08b-bands-vhf");
+  S.bfor = BF_TX; S.grp = 2; ss_go(SC_BANDS); show(dir, "08c-bands-other");
+  S.bfor = BF_REAL; S.manfor = 2; S.mf0 = 150000000; S.mf1 = 170000000; ss_go(SC_MAN_SETUP); show(dir, "09a-real-range");
+  S.bfor = BF_SCAN; S.manfor = 0; S.grp = 0;
   ss_go(SC_HC_CAL); show(dir, "14-level-cal");
   S.reset_arm = 1; ss_go(SC_HC_RESET); show(dir, "15-factory-reset");
 #ifdef TINYSA4

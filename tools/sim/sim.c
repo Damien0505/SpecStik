@@ -162,6 +162,12 @@ int main(int argc, char **argv) {
   S.h[3] = -300.0f;                                      // one out of range, to show that case too
 #endif
   S.h[1] = -5.0f; show(dir, "06b-tx-fail");
+  { uint8_t ob = S.band; for (int i = 0; i < SS_BANDS; i++) if (!strcmp(ss_bands[i].name, "70cm")) S.band = i;
+    float oh[SS_HARM]; memcpy(oh, S.h, sizeof oh); uint32_t of = S.ffund;
+    S.ffund = 446000000; S.fund = 36.9f; for (int k = 0; k < SS_HARM; k++) S.h[k] = -20.0f - 3 * k;
+    S.lastv = 99; ss_go(SC_TX_LIVE); S.newdata = true; show(dir, "06d-tx-70cm-guide");
+    S.h[0] = -12.0f; S.lastv = 99; ss_go(SC_TX_LIVE); show(dir, "06e-tx-70cm-above-guide");
+    memcpy(S.h, oh, sizeof oh); S.ffund = of; S.band = ob; }
   { uint8_t ob = S.band; S.band = SS_BANDS; strcpy(ss_cname, "462.600 MHz"); ss_custom.lo = 462100; ss_custom.hi = 463100;
     S.ffund = 462600000; S.lastv = 99; ss_go(SC_TX_LIVE); S.newdata = true; show(dir, "06c-tx-custom"); S.band = ob; }
 #ifdef TINYSA4
@@ -192,6 +198,9 @@ int main(int argc, char **argv) {
   ss_go(SC_SETTINGS); show(dir, "13f-settings-landscape");
   ss_go(SC_GROUPS); show(dir, "13g-groups-landscape");
   S.bfor = BF_SCAN; ss_go(SC_HUNT); show(dir, "13h-hunt-landscape");
+#ifdef TINYSA4
+  SS_CFG[3] &= ~0x60; ss_go(SC_EXPERT); show(dir, "13i-expert-ask");
+#endif
   SS_CFG[3] &= ~0x60;
   ss_set_theme(1); show(dir, "13c-settings-dt");
   S.fund = 36.9f; ss_go(SC_TX_LIVE); show(dir, "13d-dt-verdict"); ss_set_theme(0);

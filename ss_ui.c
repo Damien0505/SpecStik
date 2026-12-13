@@ -35,7 +35,7 @@
 #define SS_NAME "SpecStik"
 #endif
 #ifndef SS_VERSION
-#define SS_VERSION "0.8.1-test"
+#define SS_VERSION "0.8.2-test"
 #endif
 
 //------------------------------------------------------------------------------
@@ -124,7 +124,7 @@ enum {
   SC_HOME, SC_TX_POWER, SC_TX_ATTEN, SC_TX_BAND, SC_TX_READY, SC_TX_LIVE,
   SC_BANDS, SC_SCAN, SC_REAL, SC_GEN, SC_HUNT_RANGE, SC_HUNT,
   SC_HEALTH, SC_HC_CAL, SC_HC_TEST, SC_HC_RESET, SC_ULTRA, SC_ABOUT, SC_TX_REPEAT,
-  SC_SETTINGS, SC_MANUAL, SC_MAN_SETUP, SC_KEYPAD, SC_DFU, SC_HELP, SC_GROUPS,
+  SC_SETTINGS, SC_MANUAL, SC_MAN_SETUP, SC_KEYPAD, SC_DFU, SC_HELP, SC_GROUPS, SC_EXPERT,
   SC_CALH, SC_FREQCAL, SC_BUSY                           // SpecStik-only firmware (Basic)
 };
 // What a band list was opened for
@@ -164,7 +164,7 @@ bool ss_active(void) { return S.active; }
 //------------------------------------------------------------------------------
 typedef struct { const char *name; uint32_t lo, hi; } ss_band_t;   // kHz
 // In three groups, picked in two taps like DipStick's band list. Each group in rising
-// frequency. The amateur bands come first: only they get a pass / fail verdict.
+// frequency. The amateur bands come first and are judged by the amateur limits; the others by the international guide.
 static const ss_band_t ss_bands[] = {
   // HF
   {"160m",   1800,    2000}, {"80m",    3500,    4000}, {"60m",    5330,    5410},
@@ -177,7 +177,7 @@ static const ss_band_t ss_bands[] = {
 #ifdef TINYSA4
   {"23cm",1240000, 1300000}, {"13cm",2300000, 2450000},
 #endif
-  // Other radios: viewing windows, not legal edges; no verdict
+  // Other radios: viewing windows, not legal edges; judged by the international guide
   {"CB 27",   26965,   27405}, {"Airband",118000,  137000}, {"MURS",  151820,  154600},
   {"Marine", 156000,  162025}, {"PMR446", 446000,  446200}, {"GMRS",   462550,  467725},
   {"UHF CB", 476425,  477413},
@@ -603,8 +603,8 @@ static int ss_list(int n, int y0, const char *(*label)(int), int sel) {
 static int ss_list_keys(int n, bool back) {
   if (back ? ss_back() : ss_key(0, NULL)) return -2;
   int f = S.focus < n ? S.focus : 0;
-  if (ss_key(1, "v")) { S.focus = (uint8_t)((f + 1) % n); return -1; }
-  if (ss_key(2, "^")) { S.focus = (uint8_t)((f + n - 1) % n); return -1; }
+  if (ss_key(1, "v")) { S.focus = (uint8_t)(f + 1 < n ? f + 1 : f); return -1; }
+  if (ss_key(2, "^")) { S.focus = (uint8_t)(f > 0 ? f - 1 : 0); return -1; }
   if (ss_key(3, "Open")) return f;
   return -1;
 }
@@ -750,6 +750,20 @@ static const char *ss_range_row(int i) {
 }
 
 static void ss_open_band_list(uint8_t purpose, uint8_t back) { S.bfor = purpose; S.back = back; ss_go(SC_GROUPS); }
+// Back to the main menu from any screen (the DT mark, or a Menu key), switching off
+// whatever the screen had on: generator output, external gain, the Find noise tone
+static void ss_menu(void) {
+  uint8_t s = S.scr == SC_HELP ? S.hscr : S.scr;
+  if (s == SC_GEN) { setting.mute = 1; dirty = true; }
+  set_external_gain(0);
+#ifdef TINYSA4
+  pwm_stop();
+#endif
+#ifdef SS_ONLY
+  if (s == SC_FREQCAL) set_refer_output(-1);
+#endif
+  ss_go(SC_HOME);
+}
 
 #ifndef SS_ONLY
 // Leave to the stock tinySA screens
@@ -770,6 +784,16 @@ static void ss_expert(void) {
 }
 #endif
 static void ss_save(void) { config_save(); }
+#ifndef SS_ONLY
+static void scr_expert(void) {                           // asked first, so a stray tap or jog press can't leave SpecStik
+  ss_title("Expert", NULL);
+  int y = ss_para(S_TOP, T_BIG, C_TEXT, "Open the stock tinySA screens?");
+  ss_para(y + S_PAD, T_SMALL, C_PARA, "Every setting of the analyzer, for experienced users. To come back to SpecStik, open the stock menu and tap SPECSTIK at the top.");
+  if (ss_back()) { ss_go(SC_HOME); return; }
+  ss_key(1, NULL); ss_key(2, NULL);
+  if (ss_key(3, "Open")) ss_expert();
+}
+#endif
 
 //------------------------------------------------------------------------------
 // HOME
@@ -818,7 +842,7 @@ static void scr_home(void) {
   case 6: ss_go(SC_HEALTH); break;
   case 7: ss_go(SC_SETTINGS); break;
 #ifndef SS_ONLY
-  case 8: ss_expert(); break;
+  case 8: ss_go(SC_EXPERT); break;
 #endif
   }
 }
@@ -947,7 +971,8 @@ static void scr_tx_atten(void) {
     ss_textf(SW / 2, y + S_PAD + LINE_H(T_BIG), 1, T_SMALL, C_BAD, C_BG, SW / 3, S.atten + 5 < need ? "Too little!" : "");
   }
   if (ss_back()) { ss_go(SC_TX_POWER); return; }
-  ss_key(1, NULL); ss_key(2, NULL);
+  if (ss_key(1, "Menu")) { ss_menu(); return; }
+  ss_key(2, NULL);
   if (ss_key(3, "Next")) { SS_CFG[1] = S.atten; ss_open_band_list(BF_TX, SC_TX_ATTEN); }
 }
 
@@ -973,7 +998,7 @@ static void scr_tx_ready(void) {
   y = ss_para(y, T_BIG, C_TEXT, "2. Tap Start.\n3. Key the radio (FM or CW).");
   ss_para(y, T_SMALL, C_MUTED, "A red screen means: stop and add attenuation.");
   if (ss_back()) { ss_open_band_list(BF_TX, SC_TX_ATTEN); return; }
-  ss_key(1, NULL);
+  if (ss_key(1, "Menu")) { ss_menu(); return; }
   ss_key(2, NULL);
   if (ss_key(3, "Start")) {
     ss_sa(KHZ(ss_bd()->lo) - KHZ(ss_bd()->hi - ss_bd()->lo) / 10,
@@ -1005,9 +1030,14 @@ static void scr_tx_repeat(void) {
 // the limit (negative: worse), or 999 when there is no fixed limit (above 225 MHz)
 static float ss_min(float a, float b) { return a < b ? a : b; }
 static float ss_max(float a, float b) { return a > b ? a : b; }
+// The international guide (the same formula as CEPT ERC/REC 74-01 and ITU-R SM.329) is
+// used where the amateur rules give no number: above 225 MHz under FCC 97.307, and for
+// every radio that isn't on a ham band (Other radios, Custom), since not every user is
+// a ham. The screen says when it is the guide and not a rule.
+#define SS_GUIDE(f) (S.band >= SS_HAM || (!(SS_CFG[3] & SSF_CEPT) && (f) > 225000000))
 static float ss_harm_margin(freq_t f, float fund, float harm) {
   float dbc = fund - harm;
-  if (SS_CFG[3] & SSF_CEPT)                              // CEPT ERC/REC 74-01: 43 + 10 log P(W) dBc = fund(dBm) + 13,
+  if ((SS_CFG[3] & SSF_CEPT) || SS_GUIDE(f))            // CEPT ERC/REC 74-01: 43 + 10 log P(W) dBc = fund(dBm) + 13,
     return dbc - ss_min(fund + 13.0f, f < 30000000 ? 50.0f : 70.0f);   // at most 50 dB below 30 MHz, 70 dB above
   if (f < 30000000) return dbc - 43.0f;
   if (f <= 225000000) {
@@ -1015,11 +1045,10 @@ static float ss_harm_margin(freq_t f, float fund, float harm) {
       return ss_max(ss_min(dbc - 40.0f, -16.0f - harm), -20.0f - harm);
     return dbc - 60.0f;
   }
-  return 999.0f;
+  return 999.0f;                                         // not reached
 }
 enum { HV_NONE, HV_PASS, HV_CHECK, HV_FAIL };
 static int ss_harm_verdict(freq_t f, float fund, float harm) {
-  if (S.band >= SS_HAM) return HV_NONE;                  // not an amateur band, or custom: amateur limits may not apply
   float m = ss_harm_margin(f, fund, harm);
   return m > 900.0f ? HV_NONE : m >= 0.0f ? HV_PASS : m >= -3.0f ? HV_CHECK : HV_FAIL;
 }
@@ -1080,7 +1109,7 @@ static void scr_tx_live(void) {
   ss_title("Check my radio", ss_bd()->name);
   if (ss_back()) { set_external_gain(0); ss_go(SC_TX_READY); return; }
   ss_key(1, NULL); ss_key(2, NULL);
-  if (ss_key(3, "Menu")) { set_external_gain(0); ss_go(SC_HOME); return; }
+  if (ss_key(3, "Menu")) { ss_menu(); return; }
   if (S.pass != P_DRAW) return;
   int y = S_TOP, cw = SW - 2 * S_PAD, hh = ss_font_h(T_HUGE);
   float in = S.fund - S.atten;
@@ -1156,9 +1185,10 @@ static void scr_tx_live(void) {
   // One plain answer first; redrawn only when it changes
   int state = pend ? 9 : worst * 2 + cant;
   if (state != S.lastv) {
-    static const char *const bt[] = {"POWER MEASURED", "YOUR RADIO LOOKS CLEAN", "CLOSE TO THE LIMIT", "HARMONICS TOO STRONG"};
+    static const char *const bt[] = {"POWER MEASURED", "YOUR RADIO LOOKS CLEAN", "CLOSE TO THE LIMIT", "HARMONICS TOO STRONG",
+                                     "POWER MEASURED", "CLEAN BY THE GUIDE", "CLOSE TO THE GUIDE", "ABOVE THE GUIDE"};
     static const uint8_t bc[] = {K_PANEL, K_GOOD, K_WARN, K_BAD};
-    const char *t = pend ? "Measuring harmonics..." : (worst == HV_PASS && cant) ? "CLEAN, AS FAR AS I CAN SEE" : bt[worst];
+    const char *t = pend ? "Measuring harmonics..." : (worst == HV_PASS && cant) ? "CLEAN, AS FAR AS I CAN SEE" : bt[worst + (SS_GUIDE(S.ffund) ? 4 : 0)];
     pixel_t bg = TH[bc[pend ? 0 : worst]], fg = (pend || worst == HV_NONE) ? C_TEXT : worst == HV_FAIL ? C_WHITE : C_BG;
     ss_rfill(S_PAD, by, cw, bh, bg);
     ss_text(SW / 2, by + (bh - ss_font_h(T_BIG)) / 2, 1, T_BIG, fg, bg, t);
@@ -1169,10 +1199,9 @@ static void scr_tx_live(void) {
                                                                            " Next: add 10 dB of attenuation and check again.");
   else
     ss_textf(S_PAD, y, 0, T_SMALL, C_MUTED, C_BG, cw, ultra ? "Turn on Ultra mode in Settings to measure all harmonics." :
-             S.band >= SS_BANDS ? "Custom frequency: no pass / fail limit applied." :
-             S.band >= SS_HAM ? "Not an amateur band: no pass / fail limit applied." :
+             S.band >= SS_HAM ? "International guide used. Check the rules for your radio." :
              (SS_CFG[3] & SSF_CEPT) ? "CEPT ERC/REC 74-01 limits. Check local rules." :
-             S.ffund >= 225000000 ? "No fixed US limit above 225 MHz." : "US FCC 97.307 limits. Check local rules.");
+             SS_GUIDE(S.ffund) ? "No US limit above 225 MHz: international guide used." : "US FCC 97.307 limits. Check local rules.");
   S.live = true;
 }
 
@@ -1244,7 +1273,7 @@ static void scr_scan(void) {
   }
   if (ss_back()) { ss_open_band_list(S.bfor, SC_HOME); return; }
   if (ss_key(1, "Peak")) { S.mark = ss_peak(true); S.live = true; S.dirty = false; return; }
-  if (ss_key(2, "Bands")) { ss_open_band_list(S.bfor, SC_HOME); return; }
+  if (ss_key(2, "Menu")) { ss_menu(); return; }
   if (ss_key(3, real || S.mark >= 0 ? (SW < 300 ? "Real?" : "Is it real?") : NULL)) {
     if (S.mark < 0) S.mark = ss_peak(true);
     if (S.mark >= 0) { S.fmark = getFrequency(S.mark); S.step = 0; S.verdict = RV_NONE; ss_real_step(); ss_go(SC_REAL); }
@@ -1283,7 +1312,7 @@ static void scr_real(void) {
   char b[48];
   ss_title("Is it real?", ss_bd()->name);
   if (ss_back()) { ss_scan_start(); return; }
-  if (ss_key(1, "Menu")) { ss_go(SC_HOME); return; }
+  if (ss_key(1, "Menu")) { ss_menu(); return; }
   ss_key(2, NULL);
   if (ss_key(3, S.verdict ? "Again" : NULL)) { S.step = 0; S.verdict = RV_NONE; ss_real_step(); return; }
   if (S.pass != P_DRAW) return;
@@ -1423,12 +1452,7 @@ static void scr_hunt(void) {
 #else
   ss_key(2, NULL);
 #endif
-  if (ss_key(3, "Menu")) {
-#ifdef TINYSA4
-    pwm_stop();
-#endif
-    ss_go(SC_HOME); return;
-  }
+  if (ss_key(3, "Menu")) { ss_menu(); return; }
   if (S.pass != P_DRAW) return;
   int p = ss_peak(true);
   if (p >= 0 && S.newdata) {
@@ -1620,7 +1644,7 @@ static void scr_help(void) {
   case SC_HUNT_RANGE: case SC_HUNT:
     t = "Put an antenna on and walk around. The number rises as you get closer to the noise."; break;
   case SC_HOME:
-    t = "Tap a job, or move with the arrows and tap Open. Back is at the bottom right of every screen. A long press on the jog switch also goes back."; break;
+    t = "Tap a job, or move with the arrows and tap Open. Back is at the bottom right of every screen, and a long press on the jog switch also goes back. Tap DT at the top left of any screen to come back to this menu; tap the rest of the top bar for help."; break;
   default:
     t = "Tap a row to change it. Level Cal makes the readings exact. Self Test checks that the tinySA works."; break;
   }
@@ -1785,7 +1809,8 @@ keys:
     else { ss_man_apply(); ss_go(SC_MANUAL); }           // Manual: back to its graph, with the changes
     return;
   }
-  ss_key(1, NULL); ss_key(2, NULL);
+  if (ss_key(1, "Menu")) { ss_menu(); return; }
+  ss_key(2, NULL);
   if (ss_key(3, "Done")) {
     if (S.manfor == 2) {                                 // Is it real? on this range
       uint32_t a = (uint32_t)(S.mf0 / 1000), z = (uint32_t)(S.mf1 / 1000);
@@ -1993,9 +2018,8 @@ static uint8_t ss_wants_port(void) {
   if (s == SC_BUSY || SS_SCREEN >= 2) return 0;
   return SS_SCREEN ? 2 : 1;
 }
-static void ss_orient(uint8_t o) {
-  if (o == ss_port) return;
-  ss_port = o;
+static void ss_orient(uint8_t o) {                       // sent on every full redraw, in case anything
+  ss_port = o;                                           // else has turned the display meanwhile
   ili9341_portrait(o);
   ss_sw = o ? LCD_HEIGHT : LCD_WIDTH;
   ss_sh = o ? LCD_WIDTH : LCD_HEIGHT;
@@ -2032,6 +2056,9 @@ static void ss_screen(void) {
   case SC_MAN_SETUP:  scr_man_setup(); break;
   case SC_KEYPAD:     scr_keypad(); break;
   case SC_DFU:        scr_dfu(); break;
+#ifndef SS_ONLY
+  case SC_EXPERT:     scr_expert(); break;
+#endif
 #ifdef SS_ONLY
   case SC_CALH:       scr_calh(); break;
   case SC_FREQCAL:    scr_freqcal(); break;
@@ -2057,7 +2084,10 @@ static void ss_render(void) {
 }
 
 static void ss_hit(int x, int y) {
-  if (y >= 0 && y < S_BAR && S.scr != SC_HELP && S.scr != SC_BUSY && S.scr != SC_KEYPAD) {   // top bar: Help
+  if (y >= 0 && y < S_BAR && x < 2 * S_BAR && S.scr != SC_HOME && S.scr != SC_BUSY) {   // the DT mark: main menu
+    ss_menu(); return;
+  }
+  if (y >= 0 && y < S_BAR && S.scr != SC_HELP && S.scr != SC_BUSY && S.scr != SC_KEYPAD) {   // the rest of the top bar: Help
     S.hscr = S.scr; S.scr = SC_HELP; S.focus = 0; S.dirty = true;
     return;
   }
@@ -2083,7 +2113,11 @@ static void ss_input(void) {
     int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
     int n = S.ln ? S.ln : S.bn;                          // in a list the jog moves along its rows
     if (d && n) {
-      if (S.jog || S.ln) S.focus = (uint8_t)((S.focus + n + d) % n);   // the first turn only shows where the jog is
+      if (S.ln) {                                        // a list: stop at the first and last row, no wrapping round
+        int f = S.focus + d;
+        S.focus = (uint8_t)(f < 0 ? 0 : f >= n ? n - 1 : f);
+      }
+      else if (S.jog) S.focus = (uint8_t)((S.focus + n + d) % n);   // the first turn only shows where the jog is
       S.jog = 1;
       S.live = false;
       uint8_t f = S.focus;                               // redraw the buttons only

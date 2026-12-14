@@ -35,7 +35,7 @@
 #define SS_NAME "SpecStik"
 #endif
 #ifndef SS_VERSION
-#define SS_VERSION "0.8.2-test"
+#define SS_VERSION "0.8.3-test"
 #endif
 
 //------------------------------------------------------------------------------
@@ -139,8 +139,10 @@ static struct {
   uint8_t scr, back, after_ultra, bfor;     // screen, screen Back goes to, screen after Ultra info, band list purpose
   uint8_t pass, bi, bn, focus;              // immediate mode: pass, button index, button count, jog focus
   int16_t hx, hy;                           // tap position (-1: jog press on the focused button, -2: Back)
-  uint8_t band, power, atten, phase, iatt, fclose;   // TX Check; band SS_BANDS = custom
-  uint8_t gmod, glevel, gstep, gon;         // Generator
+  uint8_t band, power, phase, iatt, fclose;          // TX Check; band SS_BANDS = custom
+  float atten;                                       // pads fitted, dB (half-dB steps)
+  uint8_t gmod, glevel, gstep, gon, gtyped;  // Generator; gtyped: the level was typed (gdbm)
+  float gdbm;
   uint8_t hrange, sound, step, verdict;     // RFI Hunt, Is It Real?
   uint8_t reset_arm, small, lastv, hscr;   // hscr: the screen Help was opened from
   uint8_t fresh, ln, kmask, kmask_new, jog;  // jog: the jog switch has moved on this screen (show where it is)      // first draw of a screen; list rows (jog moves in them); soft keys shown
@@ -227,6 +229,14 @@ static const struct { const char *name; uint8_t atten; } ss_powers[] = {
 #define SS_CFG ((uint8_t *)&config.dummy)
 #define SSF_SOUND 0x01
 #define SSF_CEPT  0x08                                  // harmonic limits: CEPT instead of FCC
+#define SSF_HALF  0x80                                  // SS_CFG[1] holds the pads in half dB (older configs: whole dB)
+static float ss_cfg_atten(void) { return (SS_CFG[3] & SSF_HALF) ? SS_CFG[1] * 0.5f : SS_CFG[1]; }
+static void ss_cfg_set_atten(float a) { SS_CFG[1] = (uint8_t)(a * 2 + 0.5f); SS_CFG[3] |= SSF_HALF; }
+static void ss_fmt_db(char *b, int n, float v) {       // "50 dB", or "50.5 dB" when it isn't whole
+  int t = (int)(v * 10 + 0.5f);
+  if (t % 10) plot_printf(b, n, "%d.%d dB", t / 10, t % 10);
+  else plot_printf(b, n, "%d dB", t / 10);
+}
 #define SS_SCREEN ((SS_CFG[3] >> 5) & 3)                 // Settings > Screen: 0 portrait (jacks up), 1 portrait flipped, 2 landscape
 // Harmonics measured by Check my radio: 2nd..5th on the Ultra, 2nd and 3rd on the Basic
 #ifdef TINYSA4
@@ -803,7 +813,7 @@ static void scr_expert(void) {                           // asked first, so a st
 static void ss_man_start(void);
 static void ss_man_range(void);
 static void ss_keypad(uint8_t target);
-enum { KT_START, KT_STOP, KT_LEVEL, KT_10MHZ, KT_FREQ };
+enum { KT_START, KT_STOP, KT_LEVEL, KT_10MHZ, KT_FREQ, KT_ATTEN, KT_GLEVEL };
 #ifdef SS_ONLY
 #define SS_HOME_N 8
 #else
@@ -944,8 +954,8 @@ static void scr_tx_power(void) {
   if (k >= 0) i = k;
   if (i >= 0) {
     S.power = i; SS_CFG[2] = i + 1;
-    if (SS_CFG[1] == 0) SS_CFG[1] = ss_powers[i].atten / 10 * 10;
-    S.atten = SS_CFG[1];
+    if (SS_CFG[1] == 0) ss_cfg_set_atten(ss_powers[i].atten / 10 * 10);
+    S.atten = ss_cfg_atten();
     ss_go(SC_TX_ATTEN);
   }
 }
@@ -963,17 +973,17 @@ static void scr_tx_atten(void) {
   int bh = ss_font_h(T_HUGE) + 2 * S_PAD, bw = SW / 7;
   if (ss_btn(S_PAD, y, bw, bh, "-10", C_KEY, C_TEXT) && S.atten >= 10) S.atten -= 10;
   if (ss_btn(S_PAD * 2 + bw, y, bw, bh, "-1", C_KEY, C_TEXT) && S.atten >= 1) S.atten -= 1;
-  if (ss_btn(SW - S_PAD * 2 - bw * 2, y, bw, bh, "+1", C_KEY, C_TEXT) && S.atten < 99) S.atten += 1;
-  if (ss_btn(SW - S_PAD - bw, y, bw, bh, "+10", C_KEY, C_TEXT) && S.atten <= 89) S.atten += 10;
-  if (S.pass == P_DRAW) {
-    plot_printf(b, sizeof b, "%d dB", S.atten);
-    ss_textf(SW / 2, y + S_PAD, 1, T_BIG, S.atten + 5 < need ? C_BAD : C_TEXT, C_BG, SW / 3, b);
-    ss_textf(SW / 2, y + S_PAD + LINE_H(T_BIG), 1, T_SMALL, C_BAD, C_BG, SW / 3, S.atten + 5 < need ? "Too little!" : "");
-  }
+  if (ss_btn(SW - S_PAD * 2 - bw * 2, y, bw, bh, "+1", C_KEY, C_TEXT) && S.atten <= 98.5f) S.atten += 1;
+  if (ss_btn(SW - S_PAD - bw, y, bw, bh, "+10", C_KEY, C_TEXT) && S.atten <= 89.5f) S.atten += 10;
+  ss_fmt_db(b, sizeof b, S.atten);                       // tap the number to type it, e.g. a pad measured at 50.5 dB
+  int nx = S_PAD * 3 + 2 * bw, nw = SW - 2 * nx;
+  bool low = S.atten + 5 < need;
+  if (ss_btn(nx, y, nw, bh, b, C_PANEL, low ? C_BAD : C_TEXT)) { ss_keypad(KT_ATTEN); return; }
+  if (S.pass == P_DRAW) ss_textf(SW / 2, y + bh + 2, 1, T_SMALL, low ? C_BAD : C_MUTED, C_BG, SW / 2, low ? "Too little!" : "Tap the number to type it");
   if (ss_back()) { ss_go(SC_TX_POWER); return; }
   if (ss_key(1, "Menu")) { ss_menu(); return; }
   ss_key(2, NULL);
-  if (ss_key(3, "Next")) { SS_CFG[1] = S.atten; ss_open_band_list(BF_TX, SC_TX_ATTEN); }
+  if (ss_key(3, "Next")) { ss_cfg_set_atten(S.atten); ss_open_band_list(BF_TX, SC_TX_ATTEN); }
 }
 
 static void scr_tx_ready(void) {
@@ -981,7 +991,8 @@ static void scr_tx_ready(void) {
   ss_title("Check my radio 3/3: ready?", ss_bd()->name);
   int y = S_TOP, lh = LINE_H(T_BIG); (void)lh;
 #ifdef TINYSA4
-  plot_printf(b, sizeof b, "1. Radio, %d dB pads, tinySA.", S.atten);
+  char d[12]; ss_fmt_db(d, sizeof d, S.atten);
+  plot_printf(b, sizeof b, "1. Radio, %s pads, tinySA.", d);
 #else
   // Arrow at the left edge, pointing at the jack: HIGH is the upper one, LOW the lower
   bool high = ss_need_high(KHZ(ss_bd()->hi));
@@ -992,7 +1003,8 @@ static void scr_tx_ready(void) {
     ss_text(34, ay - ss_font_h(T_BIG) / 2, 0, T_BIG, C_ACCENT, C_BG, high ? "HIGH" : "LOW");
   }
   if (high) y += 24;
-  plot_printf(b, sizeof b, "1. Radio, %d dB, %s jack.", S.atten, high ? "HIGH" : "LOW");
+  char d[12]; ss_fmt_db(d, sizeof d, S.atten);
+  plot_printf(b, sizeof b, "1. Radio, %s, %s jack.", d, high ? "HIGH" : "LOW");
 #endif
   y = ss_para(y, T_BIG, C_TEXT, b);
   y = ss_para(y, T_BIG, C_TEXT, "2. Tap Start.\n3. Key the radio (FM or CW).");
@@ -1016,9 +1028,10 @@ static void scr_tx_ready(void) {
 static void scr_tx_repeat(void) {
   char b[48];
   ss_title("Check my radio", NULL);
-  S.band = SS_CFG[0] - 1; S.atten = SS_CFG[1]; S.power = SS_CFG[2] - 1;
+  S.band = SS_CFG[0] - 1; S.atten = ss_cfg_atten(); S.power = SS_CFG[2] - 1;
   int y = ss_para(S_TOP, T_BIG, C_TEXT, "Same setup as last time?");
-  plot_printf(b, sizeof b, "%s radio, %d dB of pads, %s", ss_powers[S.power].name, S.atten, ss_bd()->name);
+  char d[12]; ss_fmt_db(d, sizeof d, S.atten);
+  plot_printf(b, sizeof b, "%s radio, %s of pads, %s", ss_powers[S.power].name, d, ss_bd()->name);
   ss_para(y + S_PAD, T_BIG, C_ACCENT, b);
   if (ss_back()) { ss_go(SC_HOME); return; }
   ss_key(1, NULL);
@@ -1348,6 +1361,7 @@ static const char *const ss_mod_names[] = {"Mod: off", "Mod: AM", "Mod: FM"};
 static const uint8_t ss_mods[] = {MO_NONE, MO_AM, MO_NFM};
 // S-meter: S9 = -73 dBm below 30 MHz, -93 dBm above (IARU), 6 dB per S unit
 static float ss_gen_dbm(void) {
+  if (S.gtyped) return S.gdbm;                           // typed on the keypad
   float s9 = S.gf < 30000000 ? -73.0f : -93.0f;
   return S.glevel <= 9 ? s9 - 6.0f * (9 - S.glevel) : s9 + 10.0f * (S.glevel - 9);
 }
@@ -1388,8 +1402,8 @@ static void scr_gen(void) {
   if (ss_btn(S_PAD, y, bw, bh, "<", C_KEY, C_TEXT) && S.gf > st) { S.gf -= st; ch = true; }
   if (ss_btn(SW - S_PAD - bw, y, bw, bh, ">", C_KEY, C_TEXT) && S.gf + st <= maxFreq) { S.gf += st; ch = true; }
   int y2 = y + bh + S_PAD;
-  if (ss_btn(S_PAD, y2, bw, bh, "-", C_KEY, C_TEXT) && S.glevel > 1) { S.glevel--; ch = true; }
-  if (ss_btn(SW - S_PAD - bw, y2, bw, bh, "+", C_KEY, C_TEXT) && S.glevel < 13) { S.glevel++; ch = true; }
+  if (ss_btn(S_PAD, y2, bw, bh, "-", C_KEY, C_TEXT) && S.glevel > 1) { S.glevel--; S.gtyped = 0; ch = true; }
+  if (ss_btn(SW - S_PAD - bw, y2, bw, bh, "+", C_KEY, C_TEXT) && S.glevel < 13) { S.glevel++; S.gtyped = 0; ch = true; }
   if (ss_back()) { setting.mute = 1; dirty = true; ss_open_band_list(BF_GEN, SC_HOME); return; }
   if (ss_key(1, ss_mod_names[S.gmod])) { S.gmod = (S.gmod + 1) % 3; ch = true; }
   plot_printf(b, sizeof b, "Step %s", ss_step_names[S.gstep]);
@@ -1398,11 +1412,14 @@ static void scr_gen(void) {
   if (ch) { ss_gen_apply(); return; }
   if (S.pass != P_DRAW) return;
   int fw = SW - 2 * bw - 4 * S_PAD;
+  // the level, between - and +: tap it to type a level in dBm
+  if (S.gtyped) plot_printf(b, sizeof b, "%.1f dBm", S.gdbm);
+  else if (S.glevel <= 9) plot_printf(b, sizeof b, "S%d  (%d dBm)", S.glevel, (int)ss_gen_dbm());
+  else plot_printf(b, sizeof b, "S9+%d  (%d dBm)", (S.glevel - 9) * 10, (int)ss_gen_dbm());
+  if (ss_btn(S_PAD * 2 + bw, y2, fw, bh, b, C_PANEL, C_TEXT)) { ss_keypad(KT_GLEVEL); return; }
+  if (S.pass != P_DRAW) return;
   ss_fmt_mhz(b, sizeof b, S.gf);
   ss_textf(SW / 2, y + (bh - ss_font_h(T_BIG)) / 2, 1, T_BIG, C_ACCENT, C_BG, fw, b);
-  if (S.glevel <= 9) plot_printf(b, sizeof b, "S%d  (%d dBm)", S.glevel, (int)ss_gen_dbm());
-  else plot_printf(b, sizeof b, "S9+%d  (%d dBm)", (S.glevel - 9) * 10, (int)ss_gen_dbm());
-  ss_textf(SW / 2, y2 + (bh - ss_font_h(T_BIG)) / 2, 1, T_BIG, C_TEXT, C_BG, fw, b);
   int y3 = y2 + bh + S_PAD;
   ss_textf(SW / 2, y3, 1, T_BIG, S.gon ? C_GOOD : C_MUTED, C_BG, SW - 2 * S_PAD, S.gon ? "OUTPUT ON" : "output off");
   S.live = true;
@@ -1838,7 +1855,6 @@ static freq_t ss_parse_mhz(const char *s) {
   if (mhz > SS_MAN_MHZ) mhz = SS_MAN_MHZ;
   return (freq_t)mhz * 1000000 + frac;
 }
-#ifdef SS_ONLY
 static float ss_parse_num(const char *s) {
   bool neg = *s == '-';
   float v = 0, sc = 1;
@@ -1848,7 +1864,6 @@ static float ss_parse_num(const char *s) {
     for (s++; *s >= '0' && *s <= '9'; s++) { sc *= 0.1f; v += (float)(*s - '0') * sc; }
   return neg ? -v : v;
 }
-#endif
 static freq_t ss_clamp(freq_t f, freq_t lo, freq_t hi) { return f < lo ? lo : f > hi ? hi : f; }
 
 static const char *ss_kp_label(int i) {
@@ -1881,6 +1896,17 @@ static void ss_keypad_done(bool ok) {
     ss_band_chosen(SS_BANDS);
     break;
   }
+  case KT_ATTEN: {                                       // pads in half-dB steps, 0 to 99.5 dB
+    if (ok) { float a = ss_parse_num(S.kb); a = a < 0 ? 0 : a > 99.5f ? 99.5f : a; S.atten = (int)(a * 2 + 0.5f) * 0.5f; }
+    ss_go(SC_TX_ATTEN); break;
+  }
+  case KT_GLEVEL:                                        // generator level; set_level() keeps it in range
+    if (ok) {
+      float l = ss_parse_num(S.kb);
+      S.gdbm = l < level_min() ? level_min() : l > level_max() ? level_max() : l;
+      S.gtyped = 1; ss_gen_apply();
+    }
+    ss_go(SC_GEN); break;
   case KT_STOP:
     if (ok) { S.mf1 = ss_clamp(ss_parse_mhz(S.kb), lo + 100000, hi); if (S.mf0 >= S.mf1) S.mf0 = S.mf1 > lo + 1000000 ? S.mf1 - 1000000 : lo; }
     ss_go(SC_MAN_SETUP); break;
@@ -1901,7 +1927,8 @@ static void ss_keypad_done(bool ok) {
   }
 }
 static void scr_keypad(void) {
-  static const char *const tt[] = {"Start frequency, MHz", "Stop frequency, MHz", "Real level of the signal, dBm", "Measured frequency, MHz", "Frequency, MHz"};
+  static const char *const tt[] = {"Start frequency, MHz", "Stop frequency, MHz", "Real level of the signal, dBm", "Measured frequency, MHz", "Frequency, MHz",
+                                   "Pads fitted, dB", "Output level, dBm"};
   ss_title(tt[S.kt], NULL);
   if (S.pass == P_DRAW) ss_textf(SW / 2, S_TOP, 1, T_BIG, C_ACCENT, C_BG, SW - 2 * S_PAD, S.kn ? S.kb : "_");
   int i = ss_grid(16, 4, S_TOP + LINE_H(T_BIG), SH, ss_kp_label, -1);
@@ -1911,7 +1938,7 @@ static void scr_keypad(void) {
   if (i == 13) S.kn = 0;
   else if (i == 3) { if (S.kn) S.kn--; }
   else if (S.kn < sizeof S.kb - 1 &&
-           (c != '-' || (S.kn == 0 && S.kt == KT_LEVEL)) &&
+           (c != '-' || (S.kn == 0 && (S.kt == KT_LEVEL || S.kt == KT_GLEVEL))) &&
            (c != '.' || !memchr(S.kb, '.', S.kn)))
     S.kb[S.kn++] = c;
   S.kb[S.kn] = 0;
@@ -2011,6 +2038,7 @@ static bool ss_tx_scr(uint8_t s) {
 static uint8_t ss_wants_port(void) {
   uint8_t s = S.scr == SC_HELP ? S.hscr : S.scr;
   if (ss_tx_scr(s)) return 0;
+  if (s == SC_KEYPAD && S.kt == KT_ATTEN) return 0;
   if (S.bfor == BF_TX && (s == SC_GROUPS || s == SC_BANDS || (s == SC_KEYPAD && S.kt == KT_FREQ))) return 0;
 #ifdef TINYSA4
   if (s == SC_ULTRA && S.after_ultra == BF_TX) return 0;

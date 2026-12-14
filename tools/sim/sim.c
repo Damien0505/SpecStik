@@ -145,6 +145,7 @@ int main(int argc, char **argv) {
   S.focus = 0;
   ss_go(SC_TX_POWER); show(dir, "02-tx-power");
   S.power = 1; S.atten = 50; ss_go(SC_TX_ATTEN); show(dir, "03-tx-atten");
+  S.atten = 50.5f; ss_go(SC_TX_ATTEN); show(dir, "03b-tx-atten-half"); S.atten = 50;
   S.bfor = BF_TX; S.grp = 1; ss_go(SC_BANDS); show(dir, "04-bands");
   S.band = 11; ss_go(SC_TX_READY); show(dir, "05-tx-ready");
 #ifndef TINYSA4
@@ -186,6 +187,8 @@ int main(int argc, char **argv) {
   S.verdict = RV_REAL; S.fmark = 146520000; show(dir, "10-real-signal");
   // Generator
   S.band = 9; S.gf = 28400000; S.glevel = 9; S.gon = 1; S.gmod = 1; ss_go(SC_GEN); show(dir, "11-signal-gen");
+  S.gtyped = 1; S.gdbm = -47.5f; ss_go(SC_GEN); show(dir, "11b-signal-gen-typed"); S.gtyped = 0;
+  S.kt = KT_GLEVEL; strcpy(S.kb, "-47.5"); S.kn = 5; ss_go(SC_KEYPAD); show(dir, "11c-keypad-level");
   // RFI Hunt
   set_sweep_frequency(ST_START, 1000000); set_sweep_frequency(ST_STOP, 30000000);
   float m2[] = {7.08f, 14.2f}, d2[] = {-61.0f, -79.0f};

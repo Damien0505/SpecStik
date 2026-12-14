@@ -342,3 +342,11 @@ else
 endif
 	@ls -l TAGS
 
+
+# SpecStik: the SD-card file system library (FatFs) and the SD firmware update built for size,
+# to make room on the Ultra (about 2.9 KB); the tinySA's own code is built as before.
+# Deepest stack path grows 64 bytes (installing firmware from the SD card), so main.c's
+# Ultra waThread1 is 64 bytes larger.
+ifeq ($(TARGET),F303)
+$(OBJDIR)/ff.o $(OBJDIR)/fw_update.o: CFLAGS += -Os
+endif

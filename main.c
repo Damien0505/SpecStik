@@ -156,7 +156,7 @@ systime_t last_auto_save = 0;
 #endif
 
 #ifdef TINYSA4
-static THD_WORKING_AREA(waThread1, 1224);
+static THD_WORKING_AREA(waThread1, 1288);   // SpecStik: +64, as the SD-card library is now built for size
 systime_t restart_set_time = 0;
 systime_t restart_interval = 0;
 #else

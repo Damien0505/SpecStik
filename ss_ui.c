@@ -992,7 +992,7 @@ static void scr_tx_ready(void) {
   int y = S_TOP, lh = LINE_H(T_BIG); (void)lh;
 #ifdef TINYSA4
   char d[12]; ss_fmt_db(d, sizeof d, S.atten);
-  plot_printf(b, sizeof b, "1. Radio, %s pads, tinySA.", d);
+  plot_printf(b, sizeof b, "1. Radio, %s pads, RF jack.", d);
 #else
   // Arrow at the left edge, pointing at the jack: HIGH is the upper one, LOW the lower
   bool high = ss_need_high(KHZ(ss_bd()->hi));
@@ -1392,7 +1392,7 @@ static void scr_gen(void) {
   ss_title("Test a receiver", ss_bd()->name);
   int y = S_TOP, bw = SW / 7, bh = ss_font_h(T_BIG) + 3 * S_PAD;
 #ifdef TINYSA4
-  ss_line(S_PAD, y, 0, T_SMALL, C_MUTED, "Signal comes out of the output jack (not RF).");
+  ss_line(S_PAD, y, 0, T_SMALL, C_MUTED, "Signal comes out of the RF jack (not CAL).");
 #else
   ss_line(S_PAD, y, 0, T_SMALL, C_MUTED, "Signal comes out of the LOW jack.");
 #endif

@@ -8,7 +8,9 @@ It works with:
   - tinySA, the original one with the 2.8 inch screen
   - tinySA Ultra and Ultra+, with the 4 inch screen
 
-It takes about 15 minutes the first time.
+It takes about 15 minutes the first time. Saving the copy and putting SpecStik
+on can take a while, on the original tinySA sometimes much longer: leave the
+cable plugged in until the window says it is done.
 
 
 What you need
@@ -16,30 +18,27 @@ What you need
 
   - Your tinySA, charged.
   - A USB cable that carries data. Some cables only charge.
-  - SpecStik-Windows-Kit.zip, from the SpecStik releases page.
+  - The kit, SpecStik-(version)-Windows-kit.zip, from the SpecStik releases
+    page: https://github.com/HamRadioDude/SpecStik/releases
 
 
 Step 1. Unpack the kit
 ----------------------
 
-Right-click SpecStik-Windows-Kit.zip and choose Extract All. The kit does not
-work from inside the zip.
+Right-click the zip and choose Extract All. The kit does not work from inside
+the zip.
 
-The folder it makes already has everything the kit needs to talk to the
-tinySA: dfu-util.exe and libusb-1.0.dll. Keep them next to install.bat.
+The folder it makes has everything: SpecStik for both models
+(SpecStik-Basic-(version).bin and SpecStik-Ultra-(version).bin), and
+dfu-util.exe and libusb-1.0.dll, which talk to the tinySA. Keep them all next
+to install.bat.
 
-
-Step 2. Get SpecStik
---------------------
-
-  1. Go to https://github.com/HamRadioDude/SpecStik/releases
-  2. Download the file for your tinySA:
-       original tinySA:          SpecStik-Basic-(version).bin
-       tinySA Ultra or Ultra+:   SpecStik-Ultra-(version).bin
-  3. Put it in this kit folder, next to install.bat.
+Windows may warn that the files came from the internet. Choose "More info",
+then "Run anyway". The scripts are plain text: open them in Notepad to see
+exactly what they do.
 
 
-Step 3. Run install.bat
+Step 2. Run install.bat
 -----------------------
 
 Double-click install.bat. It asks you a few things and tells you what to do at
@@ -113,12 +112,12 @@ dfu-util.exe and libusb-1.0.dll are free programs made by other people. They
 are included unchanged, as built by the dfu-util project for version 0.11.
 
   - dfu-util 0.11: GNU General Public License version 2. See
-    licenses\dfu-util-COPYING.txt.
+    dfu-util-COPYING.txt.
   - libusb (the version built into dfu-util 0.11 for Windows, commit 1a906274,
     after release 1.0.24): GNU Lesser General Public License version 2.1. See
-    licenses\libusb-COPYING.txt.
+    libusb-COPYING.txt.
 
-The source code of both is on the same SpecStik release page as this kit:
+The source code of both is on the SpecStik release page for 0.8.0-test:
 dfu-util-0.11.tar.gz and libusb-1.0.24-66-g1a906274-source.tar.gz. It is also
 on the projects' own sites: https://dfu-util.sourceforge.net/ and
 https://github.com/libusb/libusb

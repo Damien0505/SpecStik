@@ -128,7 +128,7 @@ rem ---------------------------------------------------------------------------
 :no_dfu
 echo  STOPPED: dfu-util.exe is not in this folder.
 echo.
-echo  It comes in SpecStik-Windows-Kit.zip. Put restore.bat back in the
+echo  It comes in the SpecStik Windows kit zip. Put restore.bat back in the
 echo  extracted kit folder, next to dfu-util.exe, and run it from there.
 echo  README.txt also explains how to get dfu-util 0.11 yourself.
 goto fail
@@ -137,7 +137,7 @@ goto fail
 echo  STOPPED: dfu-util.exe is here but will not start.
 echo.
 echo  dfu-util.exe needs libusb-1.0.dll in the same folder. Extract
-echo  SpecStik-Windows-Kit.zip again with Extract All, so both files are
+echo  the SpecStik Windows kit zip again with Extract All, so both files are
 echo  there, then run restore.bat again.
 goto fail
 

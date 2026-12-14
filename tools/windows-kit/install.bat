@@ -182,7 +182,7 @@ rem ---------------------------------------------------------------------------
 echo  STOPPED: dfu-util.exe is not in this folder.
 echo.
 echo  This installer needs the free program dfu-util, version 0.11.
-echo  It comes in SpecStik-Windows-Kit.zip on the SpecStik releases page.
+echo  It comes in the SpecStik Windows kit zip on the SpecStik releases page.
 echo  Right-click that zip, choose Extract All, and run install.bat from the
 echo  folder it makes. It does not work from inside the zip.
 echo.
@@ -200,7 +200,7 @@ goto fail
 echo  STOPPED: dfu-util.exe is here but will not start.
 echo.
 echo  dfu-util.exe needs libusb-1.0.dll in the same folder. Extract
-echo  SpecStik-Windows-Kit.zip again with Extract All, so both files are
+echo  the SpecStik Windows kit zip again with Extract All, so both files are
 echo  there, then run install.bat again.
 goto fail
 
